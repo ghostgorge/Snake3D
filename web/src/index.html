@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>立方之蛇</title>
+<meta name="claude:search" content="3D 贪吃蛇游戏：蛇在立方体的六个表面上爬行，吃果实点亮每个面，还能穿过立方体中心从对面钻出来。支持键盘和触屏，有六层世界、每日挑战、禅模式和皮肤。A 3D snake game played on the surface of a cube, with daily puzzles and unlockable skins. Bright toy-like look.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#2fae9f">
+<!-- 内嵌字体：ZCOOL QingKe HuangYou（Copyright 2018 The ZCOOL QingKe HuangYou Project Authors）、Rubik（Copyright 2015 The Rubik Project Authors），均为 SIL Open Font License 1.1，openfontlicense.org。Three.js：MIT，Copyright 2010-2026 three.js authors。 -->
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="gl" aria-label="立方之蛇游戏画面"></canvas>
+<div id="fx" aria-hidden="true"></div>
+
+<section id="hud" hidden>
+  <div id="scorebox"><b id="score">0</b><div id="combo"><i></i><span></span></div><div id="chips"></div></div>
+  <div id="net" aria-hidden="true"></div>
+  <button id="pauseBtn" class="tile sq" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button id="diveBtn" aria-label="穿心"><svg viewBox="0 0 100 100"><g id="arcs"></g><g id="diveIcon"><path d="M50 27v40M36 54l14 14 14-14"/><path d="M31 33h11M58 33h11"/></g></svg><span data-zh="穿心" data-en="Dive">穿心</span></button>
+  <p id="hint" role="status"></p>
+</section>
+
+<div id="intro" hidden><small></small><strong></strong><p></p></div>
+<div id="toast" aria-live="polite"></div>
+
+<main id="title" class="screen" hidden>
+  <div class="brand"><h1 data-zh="立方之蛇" data-en="Cube Serpent">立方之蛇</h1><p data-zh="爬遍六个面，把整个立方体点亮" data-en="Crawl all six faces and light up the cube">爬遍六个面，把整个立方体点亮</p></div>
+  <div class="menu">
+    <button id="play" class="tile gold big"><span data-zh="开始" data-en="Play">开始</span></button>
+    <div id="floors" role="radiogroup" aria-label="起始层"></div>
+    <div class="row">
+      <button id="daily" class="tile"><svg viewBox="0 0 24 24"><path d="M5 7h14v12H5zM5 11h14M9 4v4M15 4v4"/></svg><span data-zh="今日立方" data-en="Daily">今日立方</span><em id="dailyTag"></em></button>
+      <button id="skins" class="tile"><svg viewBox="0 0 24 24"><path d="M5 17c0-7 5-9 7-5s7 3 7-5"/><circle cx="19" cy="5.6" r="1.6"/></svg><span data-zh="皮肤" data-en="Skins">皮肤</span><em id="skinTag"></em></button>
+      <button id="zen" class="tile"><svg viewBox="0 0 24 24"><path d="M12 20c-5 0-8-3-8-7 3 0 5 1 8 4 3-3 5-4 8-4 0 4-3 7-8 7zM12 17c-3-4-3-9 0-13 3 4 3 9 0 13z"/></svg><span data-zh="禅" data-en="Zen">禅</span></button>
+    </div>
+  </div>
+  <div class="corner"><button id="langBtn" class="tile sq">EN</button><button id="setBtn" class="tile sq" aria-label="设置"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></div>
+  <p id="bestLine"></p>
+</main>
+
+<div id="veil" class="screen" hidden><div id="panel" class="panel" role="dialog" aria-modal="true"></div></div>
+<script type="module">/*JS*/</script>
+</body>
+</html>
