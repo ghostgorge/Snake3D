@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 
 const b64 = async (f) => `data:font/woff2;base64,${(await readFile(f)).toString('base64')}`;
 export async function bundle() {
-  const js = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2021', write: false, legalComments: 'none' });
+  const js = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2021', write: false, legalComments: 'eof' });
   const css = await build({ stdin: { contents: (await readFile('src/style.css', 'utf8')).replace('FONT_QK', await b64('assets/qk-subset.woff2')).replace('FONT_RUBIK', await b64('assets/rubik-subset.woff2')), loader: 'css' }, minify: true, write: false });
   const html = (await readFile('src/index.html', 'utf8')).replace('/*CSS*/', () => css.outputFiles[0].text).replace('/*JS*/', () => js.outputFiles[0].text.replaceAll('</script', '<\\/script'));
   await mkdir('dist', { recursive: true }); await writeFile('dist/index.html', html); return html.length;

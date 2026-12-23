@@ -118,4 +118,15 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
 }
 @media (max-width:420px){#net{grid-template:repeat(3,22px)/repeat(5,22px);gap:2px}#net div b{width:6px;height:6px}.facts{gap:10px}.facts dd{font-size:20px}}
 @media (max-height:560px) and (min-aspect-ratio:1/1){#title{gap:14px 0;padding-top:12px;padding-bottom:12px}.brand h1{font-size:clamp(54px,17vh,96px)}.brand p{margin-top:12px}.tile.big{font-size:26px;padding:10px 20px 12px}.menu{gap:12px}#bestLine{display:none}.panel{padding:16px 22px 20px}.panel .num{font-size:48px}.facts{margin:10px 0 14px}}
+/* 横屏手机：高度只有三四百，面板改成宽而矮，按钮排成一行，保证不滚动就能点到 */
+@media (max-height:460px) and (min-aspect-ratio:1/1){
+  #veil{padding:8px 12px 14px}#veil.side{padding-right:max(12px,3vw)}
+  .panel{width:min(520px,100%);padding:12px 20px 16px;border-radius:22px}#veil.side .panel{width:min(400px,58vw)}
+  .panel h2{font-size:28px}.panel .num{font-size:44px;margin-top:2px}.panel .rec{margin-top:0}
+  .set{grid-template-columns:1fr 1fr;gap:0 26px;margin:6px 0 8px}.set label{min-height:40px;gap:10px}.set input[type=range]{width:110px}
+  .keys{grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 10px;font-size:14px}
+  .facts{margin:8px 0 10px}.facts dd{font-size:19px}.unlock{margin:0 0 10px;padding:3px 12px}.unlock canvas{width:34px;height:34px}
+  .acts{grid-template-columns:1.6fr 1fr 1fr;gap:10px}.acts .big{grid-column:auto}.acts .big:only-child{grid-column:1/-1}.acts .tile{padding-left:8px;padding-right:8px}.panel .tile.big{font-size:22px;padding:7px 8px 9px}
+}
+@media (max-height:350px) and (min-aspect-ratio:1/1){.panel .sub{display:none}}
 @media (prefers-reduced-motion:reduce){#diveBtn.ready svg,.panel,#intro{animation:none}}

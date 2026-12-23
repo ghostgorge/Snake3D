@@ -464,6 +464,10 @@ export class Sim {
     const bad = (c) => this.solid[c] || this.occ[c] || this.isHole(c) || this.lavaState(c) === 2;
     const next = this.cube.next(h.cell, h.dout);
     if (bad(next)) return this._rivalDies();
+    // 礼让：要踏进的格子离玩家的头不到三步，就停住等一等。
+    // 不然它会在撞上前 0.2 秒才冒出来，谁也反应不过来
+    if ((r.wait || 0) < 9 && this.cube.dist(this.body.head.cell, null, 3)[next] >= 0) { r.wait = (r.wait || 0) + 1; r.t = 0.8; return; }
+    r.wait = 0;
     r.advance(next, this.cube.turn(h.cell, h.dout), false);
     this._mark();
     const it = this.items.get(next);
@@ -482,12 +486,14 @@ export class Sim {
     const h = r.head, opts = [];
     for (let d = 0; d < 6; d++) { const m = this.cube.nbr[h.cell * 6 + d]; if (m >= 0 && d !== opp(h.din) && !bad(m)) opts.push([d, m]); }
     if (!opts.length) return h.din;
-    const goals = [...this.items.values()].filter((i) => i.kind === 'fruit').map((i) => i.cell);
-    const field = this.cube.dist(goals, bad);
+    // 影蛇是胆小的小偷：只惦记离自己更近的果实，也不往玩家头边凑。这样撞上它总是玩家自己走过去的
+    const pd = this.cube.dist(this.body.head.cell, null), rd = this.cube.dist(h.cell, null);
+    const goals = [...this.items.values()].filter((i) => i.kind === 'fruit' && rd[i.cell] < pd[i.cell]).map((i) => i.cell);
+    const field = goals.length ? this.cube.dist(goals, bad) : null;
     let best = opts[0][0], bs = -1e9;
     for (const [d, m] of opts) {
       const room = this.cube.dist(m, bad, 5).reduce((a, v) => a + (v >= 0), 0);
-      const s = -(field[m] < 0 ? 60 : field[m]) + Math.min(room, 24) * 0.8 + (d === h.din ? 0.3 : 0) - (ahead.has(m) ? 200 : 0) + this.rand() * 2;
+      const s = -(!field ? 0 : field[m] < 0 ? 60 : field[m]) + Math.min(room, 24) * 0.8 - (pd[m] <= 2 ? 40 : 0) + (d === h.din ? 0.3 : 0) - (ahead.has(m) ? 200 : 0) + this.rand() * 2;
       if (s > bs) { bs = s; best = d; }
     }
     return best;

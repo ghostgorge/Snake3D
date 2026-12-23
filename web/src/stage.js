@@ -328,7 +328,8 @@ export class Stage {
     this.rings = this.rings.filter((r) => now - r.t < r.life);
     for (let i = 0; i < this.np; i++) { const d = this.pd[i]; if (d.life <= 0) continue; d.life -= dt; if (d.life <= 0) { this.parts.setMatrixAt(i, M.makeScale(0, 0, 0)); continue; } d.v.addScaledVector(d.up, -9 * dt); d.p.addScaledVector(d.v, dt); Q.setFromAxisAngle(d.a, d.life * d.w); this.parts.setMatrixAt(i, M.compose(d.p, Q, S.setScalar(d.s * Math.min(1, d.life * 3.5)))); }
     this.parts.instanceMatrix.needsUpdate = true;
-    this.moteD.forEach((d, i) => { Q.setFromAxisAngle(d.a, now * d.w + d.o); T3.copy(d.p); T3.y += Math.sin(now * 0.4 + d.o) * 0.6; this.motes.setMatrixAt(i, M.compose(T3, Q, S.setScalar(d.s))); }); this.motes.instanceMatrix.needsUpdate = true;
+    // 飘到镜头和立方体之间的小方块缩没，绝不挡视线
+    this.moteD.forEach((d, i) => { Q.setFromAxisAngle(d.a, now * d.w + d.o); T3.copy(d.p); T3.y += Math.sin(now * 0.4 + d.o) * 0.6; const k = clamp((N * 0.55 - T3.dot(cz)) / 2.5); this.motes.setMatrixAt(i, M.compose(T3, Q, S.setScalar(Math.max(0.0001, d.s * k)))); }); this.motes.instanceMatrix.needsUpdate = true;
     this._camera(dt);
     const u = this.skyMat.uniforms, k = 1 - Math.exp(-dt * 2.2); this.skyA.lerp(this.toA, k); this.skyB.lerp(this.toB, k); u.a.value.copy(this.skyA); u.b.value.copy(this.skyB); u.star.value += (this.star - u.star.value) * k; u.t.value = now;
   }

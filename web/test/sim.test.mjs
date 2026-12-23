@@ -126,3 +126,16 @@ test('AI 能通关全部六层，长度与内部数组始终一致', () => {
     assert.ok(wins >= 3, `${WORLDS[w].zh} 六局只赢 ${wins} 局`);
   }
 });
+
+test('影蛇不会突然钻到玩家脸前：三步之内必须先停下等', () => {
+  let moves = 0, waited = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const s = mk(4, { seed });
+    run(s, 40, () => {
+      drive(s, 1); s.events.length = 0;
+      const r = s.rival, w = r?.wait || 0, near = r && s.cube.dist(s.body.head.cell, null, 3), was = r?.head.cell;
+      if (r) { const tick = s._tickRival; s._tickRival = function (dt) { tick.call(this, dt); if (this.rival === r && r.head.cell !== was) { moves++; const d = near[r.head.cell]; if (d >= 0 && d < 3) { waited++; assert.equal(w, 9, `离头 ${d} 步却没有等`); } } s._tickRival = tick; }; }
+    });
+  }
+  assert.ok(moves > 200, `影蛇走了 ${moves} 步`); assert.ok(waited < moves * 0.2, `${waited}/${moves}`);
+});
