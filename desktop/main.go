@@ -52,6 +52,7 @@ func run(data string) error {
 		Title:                    "立方之蛇",
 		Width:                    1280,
 		Height:                   780,
+		WindowStartState:         startState(),
 		MinWidth:                 480,
 		MinHeight:                360,
 		BackgroundColour:         options.NewRGB(0x2f, 0xae, 0x9f),
@@ -79,6 +80,22 @@ func run(data string) error {
 			},
 		},
 	})
+}
+
+// 屏幕放不下默认窗口时直接最大化，不然标题栏会跑到屏幕外面（1366×768 的笔记本就会）
+func startState() options.WindowStartState {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	const smCxScreen, smCyScreen = 0, 1
+	w, _, _ := user32.NewProc("GetSystemMetrics").Call(smCxScreen)
+	h, _, _ := user32.NewProc("GetSystemMetrics").Call(smCyScreen)
+	dpi, _, _ := user32.NewProc("GetDpiForSystem").Call()
+	if dpi == 0 {
+		dpi = 96
+	}
+	if w*96/dpi < 1340 || h*96/dpi < 860 {
+		return options.Maximised
+	}
+	return options.Normal
 }
 
 // 存档目录：%LOCALAPPDATA%\CubeSerpent3

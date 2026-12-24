@@ -178,6 +178,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 addEventListener('blur', () => { if (state === 'play') pause(); });
 
 home();
-if (desktop() && save.full) full(true);
+if (desktop() && save.full) addEventListener('load', () => setTimeout(() => full(true), 250));      // 等外壳把窗口摆好再切，否则会被它改回去
 if (location.hash === '#debug') window.cube = { get sim() { return sim; }, get state() { return state; }, stage, ui, audio, save, start, home, tickFrame, drive, Sim, worldAt, skins: SKINS, set floor(f) { floor = f; }, enter };
 (document.fonts?.ready || Promise.resolve()).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));
