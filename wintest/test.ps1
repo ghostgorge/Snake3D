@@ -23,19 +23,14 @@ function Click($x, $y, $right = $false) { [U]::SetCursorPos($x, $y) | Out-Null; 
 function P { @(Get-Process CubeSerpent -ErrorAction SilentlyContinue) }
 function Launch { $t = Get-Date; Start-Process $exe; while (((Get-Date) - $t).TotalSeconds -lt 40) { $p = P | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; if ($p -and $p.MainWindowTitle) { return [int]((Get-Date) - $t).TotalMilliseconds }; Start-Sleep -m 60 }; '没出现' }
 function Rect { $p = P | Select-Object -First 1; $r = New-Object U+R; [U]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null; "$($r.L),$($r.T) - $($r.Rt),$($r.B) 最大化=$([U]::IsZoomed($p.MainWindowHandle)) 在最前=$([U]::GetForegroundWindow() -eq $p.MainWindowHandle)" }
-Say '屏幕' ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
-Say '首次启动出窗口 ms' (Launch); Start-Sleep 9; Say '窗口' (Rect); Shot '01-home'
-$W = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-Key 13; Start-Sleep 5; Shot '02-play-noclick'
-Key 0x26; Start-Sleep -m 900; Key 0x25; Start-Sleep -m 700; Shot '03-turned'
-Key 0x20; Start-Sleep -m 700; Shot '04-space'
-Key 0x1B; Start-Sleep 2; Shot '05-pause'
-Click ([int]($W.Width / 2)) 200 $true; Start-Sleep 1; Shot '06-rightclick'; Key 0x1B; Start-Sleep 1
-Key 0x7A; Start-Sleep 3; Say 'F11 后' (Rect); Shot '07-full'
-Key 0x7A; Start-Sleep 3; Say '再按 F11' (Rect)
-Key 0x7A $false $true; Start-Sleep 3; Say '不带扫描码的 F11' (Rect)
-Start-Process $exe; Start-Sleep 5; Say '重复双击后进程数' (P).Count
-Key 0x73 $true; Say 'Alt+F4' (Gone)
-Say '再次启动出窗口 ms' (Launch); Start-Sleep 7; Say '记住全屏' (Rect); Shot '08-again'
-Key 0x73 $true; Say 'Alt+F4' (Gone); Shot '09-end'
-Say '存档目录 MB' ([math]::Round((Get-ChildItem "$env:LOCALAPPDATA/CubeSerpent3" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1))
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Find($re) { $r = [System.Windows.Automation.AutomationElement]::FromHandle((P | Select-Object -First 1).MainWindowHandle); $c = New-Object System.Windows.Automation.OrCondition((New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)), (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Image))); foreach ($e in $r.FindAll('Descendants', $c)) { if ($e.Current.Name -match $re) { return $e.Current.BoundingRectangle } } }
+function ClickOn($re, $right = $false) { $b = Find $re; if ($b) { Click ([int]($b.X + $b.Width / 2)) ([int]($b.Y + $b.Height / 2)) $right; return "$b" }; '没找到' }
+Say '首次启动出窗口 ms' (Launch); Start-Sleep 8; Key 13; Start-Sleep 2; Shot 's1'; Start-Sleep 2; Shot 's2'
+$t = Get-Date; $dead = $false
+while (-not $dead -and ((Get-Date) - $t).TotalSeconds -lt 120) { foreach ($k in 0x26, 0x25, 0x28, 0x27, 0x26, 0x25, 0x28, 0x27) { Key $k; Start-Sleep -m 130 }; if (Find '^(Share|分享)$') { $dead = $true; break }; foreach ($k in (0x26, 0x25, 0x28, 0x27 | Get-Random)) { Key $k }; Start-Sleep -m (Get-Random -Min 600 -Max 1800) }
+Say '死亡并出现结算' "$dead $([int]((Get-Date) - $t).TotalSeconds)s"; Start-Sleep 1; Shot 's3'
+Say '点分享' (ClickOn '^(Share|分享)$'); Start-Sleep 2; Shot 's4'
+Say '点复制' (ClickOn '(Copy result|复制战绩)'); Start-Sleep 1; Say '剪贴板' ((Get-Clipboard -Raw) -replace "`r?`n", ' / ')
+Say '右键海报' (ClickOn '(Score poster|战绩海报)' $true); Start-Sleep 2; Shot 's5'
+Key 0x28; Start-Sleep -m 300; Key 0x28; Start-Sleep -m 300; Shot 's6'; Key 13; Start-Sleep 4; Shot 's7'
