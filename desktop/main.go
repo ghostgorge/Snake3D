@@ -57,7 +57,10 @@ func run(data string) error {
 		BackgroundColour:         options.NewRGB(0x2f, 0xae, 0x9f),
 		AssetServer:              &assetserver.Options{Assets: assets},
 		EnableDefaultContextMenu: true, // 分享海报要靠右键保存；其余地方游戏自己屏蔽了右键
-		OnStartup:                func(ctx context.Context) { app = ctx },
+		OnStartup: func(ctx context.Context) {
+			app = ctx
+			runtime.WindowShow(ctx) // 默认要等网页加载完才出窗口，慢电脑上像没反应；先把窗口亮出来
+		},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "cube-serpent-3-6f0c1f1e",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
