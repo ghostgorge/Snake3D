@@ -2,7 +2,7 @@
 const KEY = 'cube-serpent-3';
 const fresh = () => ({
   lang: (navigator.language || 'zh').startsWith('zh') ? 'zh' : 'en', music: 0.55, sfx: 0.8,
-  calm: matchMedia('(prefers-reduced-motion:reduce)').matches, skin: 'sprout', start: 0, best: { climb: 0, zen: 0 },
+  calm: matchMedia('(prefers-reduced-motion:reduce)').matches, full: false, skin: 'sprout', start: 0, best: { climb: 0, zen: 0 },
   stats: { eat: 0, gold: 0, faces: 0, cubes: 0, len: 0, daily: 0, world: 1, games: 0 }, daily: {}, seen: {}, owned: ['sprout'],
 });
 export const save = (() => {

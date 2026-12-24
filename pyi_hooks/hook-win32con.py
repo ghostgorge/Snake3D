@@ -1,4 +1,0 @@
-hiddenimports = []
-datas = []
-binaries = []
-excludedimports = []

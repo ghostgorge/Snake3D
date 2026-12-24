@@ -5,6 +5,7 @@ import { SKINS, drawIcon } from './art.js';
 import { save, persist, L, dayNumber } from './save.js';
 import { NET, shareText, poster, mmss } from './share.js';
 import { COMBO_TIME, DIVE_COST } from './sim.js';
+import { canFull, isFull } from './full.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
@@ -90,9 +91,9 @@ export class UI {
   get modal() { return !$('#veil').hidden; }
   primary() { const b = document.querySelector(this.modal ? '#panel .gold' : '#title:not([hidden]) .gold'); b && b.click(); }
 
-  _settings() { return `<div class="set"><label>${L('音乐', 'Music')}<input id="s-music" type="range" min="0" max="1" step=".05" value="${save.music}"></label><label>${L('音效', 'Sound')}<input id="s-sfx" type="range" min="0" max="1" step=".05" value="${save.sfx}"></label><label>${L('减少镜头晃动', 'Reduce camera motion')}<input id="s-calm" type="checkbox" ${save.calm ? 'checked' : ''}></label></div>`; }
-  _bind(p) { const f = () => { save.music = +p.querySelector('#s-music').value; save.sfx = +p.querySelector('#s-sfx').value; save.calm = p.querySelector('#s-calm').checked; persist(); this.cb.settings(); }; p.querySelectorAll('.set input').forEach((i) => i.addEventListener('input', f)); }
-  _keys() { return `<dl class="keys">${(touch() ? [[L('滑动', 'Swipe'), L('转向，手指不用抬起', 'Turn. No need to lift your finger')], [L('轻点', 'Tap'), L('穿心，从立方体对面钻出来', 'Dive through to the opposite face')]] : [[L('方向键 / WASD', 'Arrows / WASD'), L('转向', 'Turn')], [L('空格', 'Space'), L('穿心，从立方体对面钻出来', 'Dive through to the opposite face')], ['Esc / P', L('暂停', 'Pause')], ['R', L('重新开始', 'Restart')], ['M', L('静音', 'Mute')]]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`; }
+  _settings() { return `<div class="set"><label>${L('音乐', 'Music')}<input id="s-music" type="range" min="0" max="1" step=".05" value="${save.music}"></label><label>${L('音效', 'Sound')}<input id="s-sfx" type="range" min="0" max="1" step=".05" value="${save.sfx}"></label><label>${L('减少镜头晃动', 'Reduce camera motion')}<input id="s-calm" type="checkbox" ${save.calm ? 'checked' : ''}></label>${canFull() ? `<label>${L('全屏', 'Full screen')}<input id="s-full" type="checkbox" ${isFull() ? 'checked' : ''}></label>` : ''}</div>`; }
+  _bind(p) { const f = () => { save.music = +p.querySelector('#s-music').value; save.sfx = +p.querySelector('#s-sfx').value; save.calm = p.querySelector('#s-calm').checked; persist(); this.cb.settings(); }; p.querySelectorAll('.set input:not(#s-full)').forEach((i) => i.addEventListener('input', f)); p.querySelector('#s-full')?.addEventListener('input', (e) => this.cb.full(e.currentTarget.checked)); }
+  _keys() { return `<dl class="keys">${(touch() ? [[L('滑动', 'Swipe'), L('转向，手指不用抬起', 'Turn. No need to lift your finger')], [L('轻点', 'Tap'), L('穿心，从立方体对面钻出来', 'Dive through to the opposite face')]] : [[L('方向键 / WASD', 'Arrows / WASD'), L('转向', 'Turn')], [L('空格', 'Space'), L('穿心，从立方体对面钻出来', 'Dive through to the opposite face')], ['Esc / P', L('暂停', 'Pause')], ['R', L('重新开始', 'Restart')], ['M', L('静音', 'Mute')], ...(canFull() ? [['F11', L('全屏', 'Full screen')]] : [])]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`; }
   settings() { const p = this.open(`<h2>${L('设置', 'Settings')}</h2>${this._settings()}${this._keys()}<div class="acts"><button class="tile gold big" id="ok">${L('好了', 'Done')}</button></div>`); this._bind(p); p.querySelector('#ok').onclick = () => this.close(); }
   pause() { const p = this.open(`<h2>${L('暂停', 'Paused')}</h2>${this._settings()}${this._keys()}<div class="acts"><button class="tile gold big" id="go">${L('继续', 'Resume')}</button><button class="tile" id="re">${L('重新开始', 'Restart')}</button><button class="tile" id="home">${L('回首页', 'Home')}</button></div>`, { onClose: () => this.cb.resume() }); this._bind(p); p.querySelector('#go').onclick = () => this.close(); p.querySelector('#re').onclick = () => { this.onClose = null; this.close(); this.cb.again(); }; p.querySelector('#home').onclick = () => { this.onClose = null; this.close(); this.cb.home(); }; }
 

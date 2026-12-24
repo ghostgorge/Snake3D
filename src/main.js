@@ -6,6 +6,7 @@ import { Audio } from './audio.js';
 import { UI, touch } from './ui.js';
 import { save, persist, L, dayNumber } from './save.js';
 import { drive } from './bot.js';
+import { canFull, desktop, isFull, setFull } from './full.js';
 
 const STEP = 1 / 120;
 const audio = new Audio();
@@ -23,9 +24,12 @@ const ui = new UI({
   play: (m) => start(m), pause: () => pause(), resume: () => { state = 'play'; audio.setDuck(1); }, again: () => start(mode), home: () => home(),
   dive: () => dive(), click: () => { audio.start(); audio.play('ui'); }, dailyWorld, preview: (i) => demo(i),
   settings: () => { audio.music = save.music; audio.sfx = save.sfx; audio.volume(); stage.calm = save.calm; },
-  skin: (s) => { stage.snake.setSkin(s); },
+  skin: (s) => { stage.snake.setSkin(s); }, full: (v) => full(v),
 });
 audio.music = save.music; audio.sfx = save.sfx; stage.calm = save.calm;
+
+/** 切换全屏。exe 会记住，下次启动直接全屏 */
+function full(v) { if (!canFull()) return; setFull(v); save.full = v; persist(); const c = document.querySelector('#s-full'); if (c) c.checked = v; }
 
 // ------------------------------------------------------------------ 流程
 function demo(i = Math.min(save.start, WORLDS.length - 1)) {
@@ -143,6 +147,7 @@ function tickFrame(dt) {
 // ------------------------------------------------------------------ 输入
 const KEYS = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
 addEventListener('keydown', (e) => {
+  if (e.code === 'F11' || (e.altKey && e.code === 'Enter')) { if (canFull()) { e.preventDefault(); if (!e.repeat) full(!isFull()); } return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.code, inPanel = ui.modal, form = /^(INPUT|SELECT)$/.test(document.activeElement?.tagName || '');
   if (inPanel) {
@@ -173,5 +178,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 addEventListener('blur', () => { if (state === 'play') pause(); });
 
 home();
+if (desktop() && save.full) full(true);
 if (location.hash === '#debug') window.cube = { get sim() { return sim; }, get state() { return state; }, stage, ui, audio, save, start, home, tickFrame, drive, Sim, worldAt, skins: SKINS, set floor(f) { floor = f; }, enter };
 (document.fonts?.ready || Promise.resolve()).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));
