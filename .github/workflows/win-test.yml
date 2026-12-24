@@ -7,9 +7,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save playwright-core
-        working-directory: wintest
-      - run: node wintest/test.mjs
+      - run: ./wintest/test.ps1
+        shell: pwsh
         continue-on-error: true
       - name: publish results
         shell: bash
