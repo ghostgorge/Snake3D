@@ -146,10 +146,13 @@ function tickFrame(dt) {
 
 // ------------------------------------------------------------------ 输入
 const KEYS = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
+// 屏幕键盘、按键映射软件和部分遥控器只给 key 不给 code，补上
+const codeOf = (e) => e.code || (e.key === ' ' ? 'Space' : /^[a-z]$/i.test(e.key) ? 'Key' + e.key.toUpperCase() : e.key);
 addEventListener('keydown', (e) => {
-  if (e.code === 'F11' || (e.altKey && e.code === 'Enter')) { if (canFull()) { e.preventDefault(); if (!e.repeat) full(!isFull()); } return; }
+  const k = codeOf(e);
+  if (k === 'F11' || (e.altKey && k === 'Enter')) { if (canFull()) { e.preventDefault(); if (!e.repeat) full(!isFull()); } return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.code, inPanel = ui.modal, form = /^(INPUT|SELECT)$/.test(document.activeElement?.tagName || '');
+  const inPanel = ui.modal, form = /^(INPUT|SELECT)$/.test(document.activeElement?.tagName || '');
   if (inPanel) {
     if (k === 'Escape' && state !== 'result') { e.preventDefault(); ui.close(); }
     else if ((k === 'KeyP') && state === 'paused') ui.close();
