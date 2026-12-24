@@ -10,14 +10,18 @@ const ps = (c) => { try { return execSync(`powershell -NoProfile -Command "${c}"
 const shot = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${join(out, n)}.png')`);
 const procs = () => ps(`(Get-Process CubeSerpent -ErrorAction SilentlyContinue | Measure-Object).Count`);
 const win = () => ps(`Get-Process CubeSerpent -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle + '|' + $_.Responding }`);
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --enable-unsafe-swiftshader --ignore-gpu-blocklist' };
+const env = process.env, key = 'HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+const debugOn = () => execSync(`reg add "${key}" /v CubeSerpent.exe /t REG_SZ /d "--remote-debugging-port=9333" /f`);
 const start = (a = [], e = env) => spawn(exe, a, { env: e, detached: true, stdio: 'ignore' }).unref();
-const attach = async () => { for (let i = 0; i < 40; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:9333'); const p = b.contexts()[0].pages()[0]; if (p) { await p.waitForSelector('#title:not([hidden])', { timeout: 15000 }); return [b, p]; } await b.close(); } catch { /* 还没好 */ } await sleep(500); } throw new Error('连不上窗口'); };
+const attach = async () => { for (let i = 0; i < 60; i++) { try { const b = await chromium.connectOverCDP('http://127.0.0.1:9333'); const p = b.contexts()[0].pages()[0]; if (p) { await p.waitForSelector('#title:not([hidden])', { timeout: 15000 }); return [b, p]; } await b.close(); } catch { /* 还没好 */ } await sleep(500); } shot('x-noattach'); throw new Error('连不上窗口 ' + win() + ps('(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object).Count')); };
 const step = async (n, f) => { try { say(n, (await f()) ?? 'ok'); } catch (e) { say('FAIL ' + n, e.message.split('\n')[0]); } };
 say('版本信息', ps(`(Get-Item '${exe}').VersionInfo | ForEach-Object { $_.FileDescription + ' / ' + $_.FileVersion + ' / ' + $_.OriginalFilename }`));
 say('WebView2', ps(`(Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv`));
 // 一、不加任何参数的普通启动，看窗口真的出来
-await step('普通启动', async () => { start([], process.env); await sleep(9000); shot('1-plain'); const w = win(); ps('Stop-Process -Name CubeSerpent -Force'); await sleep(2500); return w; });
+const visible = async () => { const t = Date.now(); while (Date.now() - t < 40000) { const w = win(); if (/立方|\?|Cube/.test(w.split('|')[0])) return [Date.now() - t, w]; await sleep(200); } return ['没出现', win()]; };
+await step('普通启动，窗口出现（毫秒）', async () => { start(); const w = await visible(); shot('1a'); await sleep(6000); shot('1b'); await sleep(10000); shot('1c'); ps('Stop-Process -Name CubeSerpent -Force'); await sleep(2500); return w; });
+await step('第二次启动（毫秒）', async () => { start(); const w = await visible(); await sleep(3000); shot('1d'); ps('Stop-Process -Name CubeSerpent -Force'); await sleep(2500); return w; });
+debugOn();
 // 二、带调试口启动，真实操作
 await step('操作', async () => {
   const t0 = Date.now(); start(); let [b, p] = await attach(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); say('启动到首页毫秒', Date.now() - t0);
@@ -33,5 +37,5 @@ await step('操作', async () => {
   ps('(Get-Process CubeSerpent).CloseMainWindow()'); await sleep(3500); say('关窗后进程数', procs());
 });
 await step('再次启动：存档还在，自动全屏', async () => { start(); const [b, p] = await attach(); await sleep(2000); shot('4-again'); const r = await p.evaluate(async () => ({ best: document.querySelector('#bestLine').textContent, floors: [...document.querySelectorAll('#floors button')].filter((x) => !x.disabled).length, full: await window.runtime.WindowIsFullscreen() })); await b.close(); ps('Stop-Process -Name CubeSerpent -Force'); await sleep(2000); return r; });
-await step('浏览器退路', async () => { start(['--browser'], process.env); await sleep(9000); shot('5-browser'); const f = join(process.env.LOCALAPPDATA, 'CubeSerpent3', '立方之蛇.html'); return { file: existsSync(f) && statSync(f).size, same: existsSync(f) && readFileSync(f).equals(readFileSync(join(here, '..', 'dist', 'index.html'))), win: ps(`Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + '|' + $_.MainWindowTitle }`), left: procs() }; });
+await step('浏览器退路', async () => { ps('Stop-Process -Name CubeSerpent -Force'); start(['--browser'], process.env); await sleep(9000); shot('5-browser'); const f = join(process.env.LOCALAPPDATA, 'CubeSerpent3', '立方之蛇.html'); return { file: existsSync(f) && statSync(f).size, same: existsSync(f) && readFileSync(f).equals(readFileSync(join(here, '..', 'dist', 'index.html'))), win: ps(`Get-Process | Where-Object { $_.ProcessName -eq 'msedge' -and $_.MainWindowTitle } | ForEach-Object { $_.ProcessName + '|' + $_.MainWindowTitle }`), left: procs() }; });
 process.exit(0);
