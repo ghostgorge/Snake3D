@@ -24,6 +24,8 @@ import (
 //go:embed game/index.html
 var game embed.FS
 
+const windowClass = "CubeSerpentWindow"
+
 func main() {
 	data := dataDir()
 	// CubeSerpent.exe --browser：窗口打不开或黑屏时，强制用浏览器玩
@@ -62,6 +64,7 @@ func run(data string) error {
 			app = ctx
 			runtime.WindowShow(ctx) // 默认要等网页加载完才出窗口，慢电脑上像没反应；先把窗口亮出来
 		},
+		OnDomReady: func(context.Context) { focusGame() },
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "cube-serpent-3-6f0c1f1e",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
@@ -72,6 +75,7 @@ func run(data string) error {
 			},
 		},
 		Windows: &windows.Options{
+			WindowClassName:     windowClass,
 			WebviewUserDataPath: filepath.Join(data, "webview"),
 			DisablePinchZoom:    true,
 			CustomTheme: &windows.ThemeSettings{
@@ -80,6 +84,18 @@ func run(data string) error {
 			},
 		},
 	})
+}
+
+// 网页加载完后把键盘焦点交给它，不然要先点一下鼠标，按键才有反应
+func focusGame() {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	class, _ := syscall.UTF16PtrFromString(windowClass)
+	hwnd, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), 0)
+	front, _, _ := user32.NewProc("GetForegroundWindow").Call()
+	if hwnd != 0 && hwnd == front {
+		const wmSetFocus = 0x0007
+		user32.NewProc("PostMessageW").Call(hwnd, wmSetFocus, 0, 0)
+	}
 }
 
 // 屏幕放不下默认窗口时直接最大化，不然标题栏会跑到屏幕外面（1366×768 的笔记本就会）
