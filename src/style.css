@@ -104,7 +104,7 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
 #need{min-height:44px;font-weight:600;color:#3b5157}
 .share{display:grid;gap:14px;justify-items:center}.share img{width:min(250px,66%);border-radius:14px;box-shadow:0 6px 18px #0003;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
 .share pre{width:100%;padding:12px 14px;border-radius:12px;background:#edf1ec;font:500 16px/1.4 var(--body);white-space:pre-wrap;user-select:text;-webkit-user-select:text;touch-action:auto}
-.share .acts{width:100%}
+.share img{--default-contextmenu:show}.share .acts{width:100%}
 
 @media (max-aspect-ratio:1/1){
   #title{grid-template-columns:minmax(0,1fr);align-content:space-between;justify-items:center;padding:calc(72px + var(--st)) 22px calc(50px + var(--sb))}

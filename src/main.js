@@ -98,7 +98,7 @@ function react(e) {
 function hints(dt) {
   hintT += dt; const t = touch(), g = save.seen;
   if (!g.turn) return ui.hint(t ? L('滑动屏幕转向', 'Swipe to turn') : L('用 <kbd>方向键</kbd> 或 <kbd>WASD</kbd> 转向', 'Turn with <kbd>arrow keys</kbd> or <kbd>WASD</kbd>'));
-  if (!g.light) { if (sim.faces.some((f) => f.lit)) { g.light = 1; persist(); } else return ui.hint(hintT < 9 ? L('吃满一个面的果实，把它点亮', 'Eat all the fruit on a face to light it up') : ''); }
+  if (!g.light) { if (sim.faces.some((f) => f.lit)) { g.light = 1; persist(); } else return ui.hint(clock > 3.4 && hintT < 12 ? L('吃满一个面的果实，把它点亮', 'Eat all the fruit on a face to light it up') : ''); }
   if (!g.dive) return ui.hint(sim.energy >= 3 ? (t ? L('轻点屏幕，从立方体对面钻出来', 'Tap to dive through to the other side') : L('按 <kbd>空格</kbd> 穿过立方体，从对面钻出来', 'Press <kbd>Space</kbd> to dive through the cube')) : '');
   ui.hint('');
 }
