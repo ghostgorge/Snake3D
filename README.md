@@ -4,7 +4,7 @@
 
 ## 直接玩
 
-- **Windows**：双击 `CubeSerpent.exe`，不用安装，也不用联网。
+- **Windows**：双击 `CubeSerpent.exe`，不用安装，也不用联网。运行 `build_exe.bat` 可以自己打包一份，生成在 `release/`。（`Snake3D` 发布包里的同名文件是旧版。）
 - **其他系统**：用浏览器打开 [`dist/index.html`](dist/index.html)。
 
 exe 使用系统自带的 WebView2（Windows 11 和更新过的 Windows 10 都有）。没有的话会自动改用默认浏览器打开。窗口黑屏时，可以在命令行运行 `CubeSerpent.exe --browser` 强制用浏览器玩。存档在 `%LOCALAPPDATA%\CubeSerpent3`。

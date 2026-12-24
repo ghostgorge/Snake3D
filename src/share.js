@@ -13,7 +13,7 @@ export function shareText(r) {
   const line = r.mode === 'daily'
     ? (n === 6 ? L(`六面全亮 ${mmss(r.time)}`, `All six lit in ${mmss(r.time)}`) : L(`点亮 ${n}/6 面`, `${n}/6 faces lit`))
     : L(`爬到第 ${r.floor} 层`, `Reached floor ${r.floor}`);
-  const url = /^https?:/.test(location.protocol) && self === top ? `\n${location.origin}${location.pathname}` : '';
+  const url = /^https?:/.test(location.protocol) && !/localhost$|^127\./.test(location.hostname) && self === top ? `\n${location.origin}${location.pathname}` : '';
   return `${head}\n${line} · ${L(`${r.score} 分`, `${r.score} pts`)}\n${netEmoji(r.lit)}${url}`;
 }
 

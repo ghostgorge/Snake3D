@@ -46,7 +46,7 @@ run('键盘：Esc 暂停，P 继续，M 静音', {}, async ({ page, st, until })
 run('死亡、结算、R 重开、分享', { permissions: ['clipboard-read', 'clipboard-write'] }, async ({ page, st, until }) => {
   await page.click('#play'); await until('play'); await page.evaluate(() => { cube.sim.solid.fill(1); cube.sim.items.clear(); }); await until('dying'); await until('result');
   await page.click('#sh'); await page.click('#cp'); await page.waitForFunction(() => document.querySelector('#cp').textContent === '已复制');
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /立方之蛇/); assert.ok((await page.getAttribute('.share img', 'src')).length > 20000, '海报有内容');
+  const text = await page.evaluate(() => navigator.clipboard.readText()); assert.match(text, /立方之蛇/); assert.doesNotMatch(text, /localhost|file:/); assert.ok((await page.getAttribute('.share img', 'src')).length > 20000, '海报有内容');
   await page.click('#bk'); await page.keyboard.press('KeyR'); await until('play'); assert.ok(!(await st()).over);
 });
 run('一层通关后进入下一层', {}, async ({ page, until }) => {
