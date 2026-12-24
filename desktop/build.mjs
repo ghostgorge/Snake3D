@@ -1,4 +1,4 @@
-// 打包 Windows 程序：dist/index.html → release/CubeSerpent.exe。需要 Go 1.22 以上，任何系统都能编译。
+// 打包 Windows 程序：dist/index.html → release/CubeSerpent.exe。需要 Go 1.26 以上，任何系统都能编译。
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

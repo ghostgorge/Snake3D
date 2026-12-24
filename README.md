@@ -19,7 +19,7 @@ exe 使用系统自带的 WebView2（Windows 11 和更新过的 Windows 10 都�
 
 ## 开发
 
-需要 Node 20 以上；打包 exe 还需要 Go 1.24 以上。
+需要 Node 20 以上；打包 exe 还需要 Go 1.26 以上。
 
 ```bash
 npm install
