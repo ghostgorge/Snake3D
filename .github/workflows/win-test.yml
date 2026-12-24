@@ -5,13 +5,14 @@ jobs:
   test:
     runs-on: windows-latest
     timeout-minutes: 12
+    strategy: { matrix: { script: [test, share] } }
     steps:
       - uses: actions/checkout@v4
-      - run: ./wintest/test.ps1
+      - run: ./wintest/${{ matrix.script }}.ps1
         shell: pwsh
         continue-on-error: true
       - name: publish results
         shell: bash
         run: |
           git config user.name ci; git config user.email ci@users.noreply.github.com
-          git checkout --orphan r; git rm -rfq --cached . ; git add -f wintest/out; git commit -qm results; git push -f origin HEAD:claude/exe-win-result
+          git checkout --orphan r; git rm -rfq --cached . ; git add -f wintest/out; git commit -qm results; git push -f origin HEAD:claude/exe-win-result${{ matrix.script == 'share' && '-share' || '' }}
