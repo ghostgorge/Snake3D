@@ -10,10 +10,12 @@
     "test": "node --test test/*.test.mjs",
     "balance": "node test/balance.mjs",
     "e2e": "node test/e2e.mjs",
-    "exe": "node build.mjs && node desktop/build.mjs"
+    "exe": "node build.mjs && node desktop/build.mjs",
+    "build:douyin": "node douyin/build.mjs --pack"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "three-r160": "npm:three@^0.160.1"
   }
 }

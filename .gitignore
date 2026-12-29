@@ -3,3 +3,6 @@ __pycache__/
 release/
 desktop/game/
 desktop/*.syso
+dist-douyin/
+dist-douyin.zip
+.douyin-interact-bridge-cli/

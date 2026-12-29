@@ -46,6 +46,20 @@ Windows 上也可以直接双击 `build_exe.bat`。
 
 标题字体是子集。界面上用到新的标题字时，重新运行 `tools-subset.sh`。版本号改 `package.json` 一处即可。
 
+## 抖音小站版
+
+```bash
+npm run build:douyin   # 生成 dist-douyin.zip，上传到 https://creator.douyin.com/doubridge/portal
+```
+
+需要先装好并登录官方的 `douyin-interact-bridge-cli`。规则和 3D 画面直接用 `src/`，抖音专用的部分都在 `douyin/`：
+
+- `scenes/feed.js` 是推荐页，只用单击；`scenes/detail.js` 是完整玩法，界面全部画在画布上。从推荐页进去接着玩同一局。
+- 平台只收 Three.js r160，构建时自动换成旧版，并替换 `stage.js` 里几处新写法。改了那几行，构建会报错提醒。
+- 平台不许实时合成声音，音乐音效已录成 MP3。改了 `src/audio.js` 要重跑 `douyin/tools/bake-audio.mjs`。
+- 改了界面文字要重跑 `douyin/tools/fonts.sh`。
+- 和网页版的区别：只有中文，没有分享海报和音量滑块（平台自带音乐开关）。
+
 ## 旧版
 
 Python 版（v2，在立方体内部飞行）保留在 [`Snake3D` 标签](https://github.com/ghostgorge/Snake3D/tree/Snake3D)和对应的发布包里。
