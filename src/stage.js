@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { AX, cross, faceU, faceV, opp } from './topo.js';
+import { AX, carry, cross, faceU, faceV, opp } from './topo.js';
 import { HUES } from './worlds.js';
 import { CRUMBLE, BOLT, TWIST } from './sim.js';
 import { fruitGeo, goldGeo, decorGeo, rockGeo, runeTexture, beamTexture, iceTexture, beltTexture, bugGeo, sporeGeo, boltGeo } from './art.js';
@@ -15,6 +15,13 @@ const pop = (x) => { x = clamp(x); return 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * M
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), T3 = new THREE.Vector3(), COL = new THREE.Color(), COL2 = new THREE.Color();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const FOV = 32, TILT = 0.50;
+const SPARE = 60;                                 // 开局之后还会冒出来的石头、冰和岩浆，预留这么多位置
+
+/** 多面体的格子不是正方形。材质打上这个补丁，就按每格自己的四个角把方砖拉成风筝形；立方体用不到 */
+const quadMat = (mat, taper = 0) => {
+  mat.onBeforeCompile = (s) => { s.vertexShader = 'attribute vec4 qa; attribute vec2 qb;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec2 p = transformed.xy * (1. + ${(taper / 0.32).toFixed(3)} * min(0., transformed.z)); transformed.xy = p.x * qa.xy + p.y * qa.zw + p.x * p.y * qb; }`); };
+  mat.customProgramCacheKey = () => `quad${taper}`; return mat;
+};
 
 export class Stage {
   constructor(canvas) {
@@ -102,43 +109,68 @@ export class Stage {
     this.w = w;
     this.toA = new THREE.Color(w.sky[0]); this.toB = new THREE.Color(w.sky[1]);
     if (instant) { this.skyA.copy(this.toA); this.skyB.copy(this.toB); }
-    this.star = w.id === 'void' ? 1 : w.id === 'market' ? 0.55 : 0;
+    this.star = w.id === 'void' || w.stars ? 1 : w.id === 'market' ? 0.55 : 0;
     this.sun.color.set(w.sun); this.hemi.color.set(w.amb[0]); this.hemi.groundColor.set(w.amb[1]);
     this.sunI = w.dark ? 2.7 : 2.35; this.hemiI = w.dark ? 1.35 : 1.2;
     this.motes.material.color.set(w.mote); this.motes.material.emissive.set(w.dark ? w.mote : 0); this.motes.material.emissiveIntensity = w.dark ? 0.35 : 0;
   }
 
-  // ---------------------------------------------------------------- 搭建一个立方体
+  // ---------------------------------------------------------------- 搭建一个立方体（或多面体）
+  /** 一批贴在格子上的实例。多面体上额外带着每格的形状 */
+  _sheet(geo, mat, max, list) {
+    const q = this.cube.quads; if (q) { geo = geo.clone(); quadMat(mat, this.cube.taper); }
+    const m = new THREE.InstancedMesh(geo, mat, max); m.frustumCulled = false; m.receiveShadow = true; m.count = list ? list.length : max;
+    if (q) { m.userData.own = true; geo.setAttribute('qa', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)); geo.setAttribute('qb', new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2)); m.customDepthMaterial = quadMat(new THREE.MeshDepthMaterial(), this.cube.taper); for (let i = 0; i < m.count; i++) this._shape(m, i, list ? list[i] : i); }
+    this.cubeG.add(m); return m;
+  }
+  /** 把第 i 个实例拉成格子 c 的形状：a、b 是两条中线，k 是扭曲量，都换算到这一格自己的平面坐标里 */
+  _shape(m, i, c) {
+    const Q0 = this.cube.quads; if (!Q0) return; const [p0, p1, p2, p3] = Q0[c].v, x = X3.copy(X).applyQuaternion(this.frames[c]), y = Y3.copy(Y).applyQuaternion(this.frames[c]);
+    const on = (f) => [0, 1, 2].reduce(([u, v], k) => { const w = f(p0[k], p1[k], p2[k], p3[k]); return [u + w * x.getComponent(k), v + w * y.getComponent(k)]; }, [0, 0]);
+    const a = on((a, b, c, d) => (a + b - c - d) / 2), b = on((a, b, c, d) => (b + c - a - d) / 2), k = on((a, b, c, d) => b + d - a - c);
+    m.geometry.attributes.qa.setXYZW(i, a[0], a[1], b[0], b[1]); m.geometry.attributes.qb.setXY(i, k[0], k[1]); m.geometry.attributes.qa.needsUpdate = m.geometry.attributes.qb.needsUpdate = true;
+  }
+  /** 砖缝底下的芯。凸多面体整体缩一圈，积木体每个角沿相邻的面往里收 */
+  _core(q) {
+    const at = [], key = (v) => v.map((x) => Math.round(x * 1e3)).join(), push = new Map(), flat = q.blocky ? 0 : 1 - 0.18 / Math.min(...q.quads.map((c) => Math.abs(c.c[0] * c.n[0] + c.c[1] * c.n[1] + c.c[2] * c.n[2])));
+    if (q.blocky) for (const c of q.quads) for (const v of c.v) { const k = key(v); if (!push.has(k)) push.set(k, new Map()); push.get(k).set(key(c.n), c.n); }
+    for (const c of q.quads) { const p = c.v.map((v) => (q.blocky ? [...push.get(key(v)).values()].reduce((a, n) => [a[0] - n[0] * 0.18, a[1] - n[1] * 0.18, a[2] - n[2] * 0.18], v) : v.map((x) => x * flat))); for (const i of [0, 1, 2, 0, 2, 3]) at.push(...p[i]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.computeVertexNormals(); return g;
+  }
+  hue(f) { return HUES[this.cube.hue[f]]; }
+  /** 某一格的坐标系：x、y 在面内，z 是法线 */
+  cellQ(c) { return this.frames ? this.frames[c] : this.basis[this.cube.face[c]]; }
   build(sim, skin, { instant = false } = {}) {
     this.sim = sim; const cube = this.cube = sim.cube, N = cube.N, w = sim.world, n = cube.count;
     this.theme(w, instant);
     for (const g of [this.cubeG, this.itemsG, this.fxG]) { for (const c of [...g.children]) { g.remove(c); if (c.isInstancedMesh) c.dispose(); c.traverse?.((m) => m.userData.own && m.geometry?.dispose()); } }
     this.portals = []; this.rings = []; this.views = new Map(); this.dive = null; this.tw = null; this.marks = []; this.strikes = []; this.flash = 0; this.lum = 1;
 
-    const core = new THREE.Mesh(new RoundedBoxGeometry(N - 0.34, N - 0.34, N - 0.34, 3, 0.22), new THREE.MeshStandardMaterial({ color: w.core, roughness: 0.8 }));
+    this.frames = cube.quads ? cube.quads.map((q) => { const x = V(q.d[0]), z = V(q.n); return new THREE.Quaternion().setFromRotationMatrix(M.makeBasis(x, z.clone().cross(x), z)); }) : null;
+    const core = new THREE.Mesh(cube.quads ? this._core(cube) : new RoundedBoxGeometry(N - 0.34, N - 0.34, N - 0.34, 3, 0.22), new THREE.MeshStandardMaterial({ color: w.core, roughness: 0.8 }));
     core.geometry.userData = {}; core.userData.own = true; core.receiveShadow = true; this.core = core; this.cubeG.add(core);
 
     this.basis = AX.map((a, f) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(AX[faceU(f)]), V(AX[faceV(f)]), V(a))));
     const tile = this.tileGeo ||= new RoundedBoxGeometry(0.955, 0.955, 0.32, 1, 0.07).translate(0, 0, -0.16);
-    this.tiles = new THREE.InstancedMesh(tile, new THREE.MeshStandardMaterial({ roughness: 0.62 }), n);
-    this.tiles.castShadow = this.tiles.receiveShadow = true; this.tiles.frustumCulled = false;
+    this.tiles = this._sheet(tile, new THREE.MeshStandardMaterial({ roughness: 0.62 }), n); this.tiles.castShadow = true;
     this.base = []; this.lit = [];
     for (let c = 0; c < n; c++) {
-      const i = c % (N * N), k = ((i % N) + Math.floor(i / N)) & 1, f = cube.face[c];
-      this.base.push(new THREE.Color()); this.lit.push(new THREE.Color()); this._tint(c, k, f);
+      this.base.push(new THREE.Color()); this.lit.push(new THREE.Color()); this._tint(c);
     }
     this.paintAt = new Float32Array(n).fill(1e9); this.hopAt = new Float32Array(n).fill(-9); this.hopH = new Float32Array(n);
     this.fly = new Float32Array(n); this.spin = [];
     for (let c = 0; c < n; c++) { this.fly[c] = Math.random(); this.spin.push(new THREE.Vector3().randomDirection()); }
-    this.inAt = instant ? -9 : this.time; this.outAt = 1e9; this.fresh = false;
-    this.cubeG.add(this.tiles);
+    this.inAt = instant ? -9 : this.time; this.outAt = 1e9; this.fresh = false; this.isle = -1;
 
     // 花草长在格线交点上，不占格子中心，不会被误认成障碍
     this.decor = []; const dg = decorGeo(w.decor), hue = [];
-    for (let f = 0; f < 6; f++) for (let v = 1; v < N; v++) for (let u = 1; u < N; u++) if (Math.random() < 0.34) {
+    const sprout = (p, c, f) => { this.decor.push({ p, c, q: this.cellQ(c), r: Math.random() * 6.3, s: 1.15 + Math.random() * 0.75 }); hue.push(COL.set(this.hue(f).lit).lerp(COL2.set(0xffffff), 0.35 + Math.random() * 0.5).getHex()); };
+    if (cube.quads) {                       // 只长在四周都是同一个面的格线交点上
+      const at = new Map(); cube.quads.forEach((q, c) => q.v.forEach((v) => { const k = v.map((x) => Math.round(x * 1e3)).join(), e = at.get(k) || at.set(k, { v, c, f: new Set(), n: new Set() }).get(k); e.f.add(q.f); e.n.add(q.n.map((x) => x.toFixed(2)).join()); }));
+      for (const e of at.values()) if (e.f.size === 1 && e.n.size === 1 && Math.random() < 0.34) sprout(V(e.v), e.c, [...e.f][0]);
+    } else for (let f = 0; f < 6; f++) for (let v = 1; v < N; v++) for (let u = 1; u < N; u++) if (Math.random() < 0.34) {
       const p = V(AX[f]).multiplyScalar(N / 2).addScaledVector(V(AX[faceU(f)]), u - N / 2 + (Math.random() - 0.5) * 0.12).addScaledVector(V(AX[faceV(f)]), v - N / 2 + (Math.random() - 0.5) * 0.12);
-      this.decor.push({ p, c: f * N * N + v * N + u, f, r: Math.random() * 6.3, s: 1.15 + Math.random() * 0.75 });
-      hue.push(COL.set(HUES[f].lit).lerp(COL2.set(0xffffff), 0.35 + Math.random() * 0.5).getHex());
+      sprout(p, f * N * N + v * N + u, f);
     }
     this.dec = new THREE.InstancedMesh(dg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: w.decor === 'lantern' ? 0xff7a2a : 0, emissiveIntensity: w.decor === 'lantern' ? 0.45 : 0 }), this.decor.length);
     this.dec.castShadow = !this.lite; this.dec.frustumCulled = false; M.makeScale(0, 0, 0);
@@ -146,23 +178,17 @@ export class Stage {
     this.cubeG.add(this.dec);
 
     const list = (arr) => { const o = []; for (let c = 0; c < n; c++) if (arr(c)) o.push(c); return o; };
-    this.rocks = list((c) => sim.solid[c]); this.rockM = null;
-    if (this.rocks.length) {
-      this.rockM = new THREE.InstancedMesh(rockGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }), this.rocks.length);
+    this.rocks = list((c) => sim.solid[c]); this.rockM = null; this.risen = new Map(); const more = w.more || {};
+    if (this.rocks.length || more.rocks) {
+      const max = this.rocks.length + SPARE; this.rockM = new THREE.InstancedMesh(rockGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true }), max); this.rockM.count = this.rocks.length;
       this.rockM.castShadow = this.rockM.receiveShadow = true; this.rockM.frustumCulled = false; this.rockDirty = true;
-      this.rocks.forEach((c, i) => this.rockM.setColorAt(i, COL.set(w.rock).offsetHSL(0, 0, ((Math.sin(c * 127.1) * 43758.5453) % 1) * 0.054)));
+      for (let i = 0; i < max; i++) this.rockM.setColorAt(i, COL.set(w.rock).offsetHSL(0, 0, ((Math.sin(i * 127.1) * 43758.5453) % 1) * 0.054));
       this.cubeG.add(this.rockM);
     }
     this.ices = list((c) => sim.ice[c]); this.iceM = null;
-    if (this.ices.length) {
-      this.iceM = new THREE.InstancedMesh(new RoundedBoxGeometry(0.99, 0.99, 0.08, 2, 0.03), new THREE.MeshStandardMaterial({ map: this.iceTex ||= iceTexture(), roughness: 0.08, metalness: 0.05, envMapIntensity: 2 }), this.ices.length);
-      this.iceM.receiveShadow = true; this.iceM.frustumCulled = false; this.cubeG.add(this.iceM);
-    }
+    if (this.ices.length || more.ice) this.iceM = this._sheet(this.iceGeo ||= new RoundedBoxGeometry(0.99, 0.99, 0.08, 2, 0.03), new THREE.MeshStandardMaterial({ map: this.iceTex ||= iceTexture(), roughness: 0.08, metalness: 0.05, envMapIntensity: 2 }), this.ices.length + SPARE, this.ices);
     this.lavas = list((c) => sim.lava[c] >= 0); this.lavaM = null;
-    if (this.lavas.length) {
-      this.lavaM = new THREE.InstancedMesh(new RoundedBoxGeometry(0.88, 0.88, 0.06, 1, 0.03), new THREE.MeshBasicMaterial({ toneMapped: false }), this.lavas.length);
-      this.lavaM.frustumCulled = false; this.cubeG.add(this.lavaM); this.lavaHot = new Uint8Array(this.lavas.length);
-    }
+    if (this.lavas.length || more.lava) { this.lavaM = this._sheet(this.lavaGeo ||= new RoundedBoxGeometry(0.88, 0.88, 0.06, 1, 0.03), new THREE.MeshBasicMaterial({ toneMapped: false }), this.lavas.length + SPARE, this.lavas); this.lavaHot = new Uint8Array(this.lavas.length + SPARE); }
     this.belts = list((c) => sim.belt[c] >= 0); this.beltM = null;
     if (this.belts.length) {
       const g = new THREE.PlaneGeometry(0.9, 1);
@@ -170,14 +196,14 @@ export class Stage {
       this.beltM.receiveShadow = true; this.beltM.frustumCulled = false; this.cubeG.add(this.beltM);
     }
     this.bugM = null; this.bugV = new Map();
-    if (w.bugs && !sim.zen) {
+    if (sim.bugMax && !sim.zen) {
       this.bugM = new THREE.InstancedMesh(this.bugG ||= bugGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 }), 16);
       this.bugM.castShadow = true; this.bugM.frustumCulled = false; this.cubeG.add(this.bugM);
     }
     this.water = null;
     if (w.tide && !sim.zen) {
       const g = this.water = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x1fa3cf, transparent: true, opacity: 0.42, roughness: 0.12, depthWrite: false });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat), foam = new THREE.MeshBasicMaterial({ color: 0xf4fdff, transparent: true, opacity: 0.85, toneMapped: false }), L = N + 0.95;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat), foam = new THREE.MeshBasicMaterial({ color: 0xf4fdff, transparent: true, opacity: 0.85, toneMapped: false }), L = cube.half[0] * 2 + 0.95;
       body.userData.own = true; body.renderOrder = 3; g.add(body); g.body = body; g.foam = new THREE.Group();
       for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(L + 0.1, 0.1, 0.1), foam); b.userData.own = true; b.renderOrder = 4; b.rotation.y = i * Math.PI / 2; b.position.set(Math.sin(i * Math.PI / 2) * L / 2, 0, Math.cos(i * Math.PI / 2) * L / 2); g.foam.add(b); }
       g.add(g.foam); g.visible = false; this.cubeG.add(g);
@@ -195,56 +221,56 @@ export class Stage {
     this.resize();
   }
   /** 一格的底色和点亮色；岩浆格压暗。魔方扭转之后要重新算 */
-  _tint(c, k, f) {
-    const wob = ((Math.sin(c * 127.1) * 43758.5453) % 1) * 0.018;
-    this.base[c].set(this.w.tile[k]).offsetHSL(0, 0, wob); this.lit[c].set(HUES[f].lit).offsetHSL(0, k ? -0.02 : 0, (k ? -0.035 : 0.02) + wob);
+  _tint(c) {
+    const f = this.cube.face[c], N = this.cube.N, i = c % (N * N), k = this.cube.quads ? this.cube.quads[c].k : ((i % N) + Math.floor(i / N)) & 1, wob = ((Math.sin(c * 127.1) * 43758.5453) % 1) * 0.018;
+    this.base[c].set(this.w.tile[k]).offsetHSL(0, 0, wob); this.lit[c].set(this.hue(f).lit).offsetHSL(0, k ? -0.02 : 0, (k ? -0.035 : 0.02) + wob);
     if (this.sim.lava[c] >= 0) { this.base[c].lerp(COL.set(0x2b1114), 0.72); this.lit[c].lerp(COL.set(0x2b1114), 0.62); }
   }
   dropRival() { if (this.rival) { this.scene.remove(this.rival.group); this.rival.dispose(); this.rival = null; } }
 
-  cellPos(c, h = 0, out = new THREE.Vector3()) { const p = this.cube.pos, n = AX[this.cube.face[c]]; return out.set(p[c * 3] + n[0] * h, p[c * 3 + 1] + n[1] * h, p[c * 3 + 2] + n[2] * h); }
-  normal(c) { return V(AX[this.cube.face[c]]); }
+  cellPos(c, h = 0, out = new THREE.Vector3()) { const p = this.cube.pos, n = this.cube.normal(c); return out.set(p[c * 3] + n[0] * h, p[c * 3 + 1] + n[1] * h, p[c * 3 + 2] + n[2] * h); }
+  normal(c) { return V(this.cube.normal(c)); }
 
   // ---------------------------------------------------------------- 道具
   addItem(it) {
     if (this.views.has(it.id)) return;
     const g = new THREE.Group(), f = this.cube.face[it.cell], spin = new THREE.Group();
-    g.position.copy(this.cellPos(it.cell)); g.quaternion.copy(this.basis[f]);
-    let col = HUES[f].fruit, m;
+    g.position.copy(this.cellPos(it.cell)); g.quaternion.copy(this.cellQ(it.cell));
+    let col = this.hue(f).fruit, m;
     if (it.kind === 'rune') {
       const t = this.runeTex[it.rune] ||= runeTexture(it.rune), side = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), face = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.25 });
       m = new THREE.Mesh(this.tokenGeo, [side, face, face]); col = 0xffffff;
     } else if (it.kind === 'spore') { m = new THREE.Mesh(this.sporeG ||= sporeGeo(), this.fruitMat); col = 0x9b4dff; }
-    else m = new THREE.Mesh(it.kind === 'gold' ? this.goldG : this.fruitGeos[it.face], it.kind === 'gold' ? this.goldMat : this.fruitMat);
+    else m = new THREE.Mesh(it.kind === 'gold' ? this.goldG : this.fruitGeos[this.cube.hue[it.face]], it.kind === 'gold' ? this.goldMat : this.fruitMat);
     if (it.kind === 'gold') col = 0xffd23a;
     m.castShadow = true; m.scale.setScalar(it.kind === 'gold' ? 1.15 : 1.08); spin.add(m); g.add(spin);
     const beam = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ map: this.beamTex, color: COL.set(col).lerp(COL2.set(0xffffff), 0.25), transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     beam.scale.set(it.kind === 'gold' ? 1.5 : 1, it.kind === 'gold' ? 1.5 : 1, it.kind === 'gold' ? 1.5 : 1); g.add(beam); beam.visible = it.kind !== 'spore';
     this.itemsG.add(g);
-    this.views.set(it.id, { it, g, m, spin, beam, n: V(AX[f]), t0: this.time + (this.inAt > this.time - 1.2 ? 1.0 + Math.random() * 0.3 : 0), o: Math.random() * 6 });
+    this.views.set(it.id, { it, g, m, spin, beam, n: this.normal(it.cell), t0: this.time + (this.inAt > this.time - 1.2 ? 1.0 + Math.random() * 0.3 : 0), o: Math.random() * 6 });
   }
   dropItem(it, burst) {
     const v = this.views.get(it.id); if (!v) return; this.views.delete(it.id);
     this.itemsG.remove(v.g); v.beam.material.dispose();
-    if (burst) this.burst(v.g.position, v.n, it.kind === 'fruit' ? [HUES[it.face].fruit, HUES[it.face].lit, 0xffffff] : it.kind === 'gold' ? [0xffc21a, 0xffe88a] : it.kind === 'spore' ? [0x6d28b8, 0xc6ff4a] : 0xffffff, it.kind === 'gold' ? 22 : 8, it.kind === 'gold' ? 6 : 5, it.kind === 'gold' ? 0.11 : 0.085, 0.42);
+    if (burst) this.burst(v.g.position, v.n, it.kind === 'fruit' ? [this.hue(it.face).fruit, this.hue(it.face).lit, 0xffffff] : it.kind === 'gold' ? [0xffc21a, 0xffe88a] : it.kind === 'spore' ? [0x6d28b8, 0xc6ff4a] : 0xffffff, it.kind === 'gold' ? 22 : 8, it.kind === 'gold' ? 6 : 5, it.kind === 'gold' ? 0.11 : 0.085, 0.42);
   }
 
   // ---------------------------------------------------------------- 方块动作
   ripple(cell, { speed = 17, height = 0.3, face = -1, paint = 0, limit = 99 } = {}) {
-    const full = this.cube.dist(cell, null), NN = this.cube.N ** 2, d = full.map((x) => (x > limit ? -1 : x));
+    const full = this.cube.dist(cell, null), d = full.map((x) => (x > limit ? -1 : x));
     if (paint > 0) {                    // 从落点开始由近及远上色，直到涂满 paint 比例
-      const list = []; for (let c = face * NN; c < (face + 1) * NN; c++) list.push(c);
-      const done = list.filter((c) => this.paintAt[c] < 1e8).length, todo = Math.round(paint * NN) - done;
+      const list = this.cube.cells[face].slice();
+      const done = list.filter((c) => this.paintAt[c] < 1e8).length, todo = Math.round(paint * list.length) - done;
       list.filter((c) => this.paintAt[c] > 1e8).sort((a, b) => full[a] - full[b] || (a * 7919) % 13 - (b * 7919) % 13).slice(0, Math.max(0, todo)).forEach((c) => { this.paintAt[c] = this.time + full[c] / speed; });
     }
     for (let c = 0; c < d.length; c++) if (d[c] >= 0 && (face < 0 || this.cube.face[c] === face || d[c] < 3)) { this.hopAt[c] = this.time + d[c] / speed; this.hopH[c] = height * Math.max(0.15, 1 - d[c] / (limit === 99 ? 26 : limit + 1)); }
   }
   ring(cell, color, size = 2.2, life = 0.5) {
     const m = new THREE.Mesh(this.ringGeo ||= new THREE.RingGeometry(0.82, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    m.position.copy(this.cellPos(cell, 0.06)); m.quaternion.copy(this.basis[this.cube.face[cell]]); this.fxG.add(m); this.rings.push({ m, t: this.time, size, life });
+    m.position.copy(this.cellPos(cell, 0.06)); m.quaternion.copy(this.cellQ(cell)); this.fxG.add(m); this.rings.push({ m, t: this.time, size, life });
   }
   portal(cell, color) {
-    const g = new THREE.Group(); g.position.copy(this.cellPos(cell, 0.03)); g.quaternion.copy(this.basis[this.cube.face[cell]]);
+    const g = new THREE.Group(); g.position.copy(this.cellPos(cell, 0.03)); g.quaternion.copy(this.cellQ(cell));
     const hole = new THREE.Mesh(this.discGeo ||= new THREE.CircleGeometry(0.5, 32), new THREE.MeshBasicMaterial({ color: 0x0b1216, toneMapped: false }));
     const rim = new THREE.Mesh(this.rimGeo ||= new THREE.TorusGeometry(0.52, 0.055, 8, 36), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
     g.add(hole, rim); this.fxG.add(g); this.portals.push({ g, cell, t: this.time, gone: 0 });
@@ -262,10 +288,10 @@ export class Stage {
       case 'eat': this.dropItem(e.item, true); s.gulp(); this.punch = 0.5; this.ripple(e.cell, { height: 0.22, face: e.item.face, paint: e.frac < 1 ? e.frac * 0.72 : 0, limit: 5 }); this.ring(e.cell, 0xffffff, 1.7, 0.4); break;
       case 'gold': this.dropItem(e.item, true); s.gulp(); this.punch = 1; this.ripple(e.cell, { height: 0.34, limit: 9 }); this.ring(e.cell, 0xffd23a, 3.4, 0.6); break;
       case 'rune': this.dropItem(e.item, true); s.gulp(); this.ring(e.cell, 0xffffff, 2.6, 0.5); break;
-      case 'light': this.ripple(e.cell, { height: 0.62, face: e.face, paint: 1, speed: 13 }); this.punch = 1.6; this.burst(P, n, [HUES[e.face].lit, HUES[e.face].fruit, 0xffffff], 44, 6, 0.17, 1.1); break;
+      case 'light': this.ripple(e.cell, { height: 0.62, face: e.face, paint: 1, speed: 13 }); this.punch = 1.6; this.burst(P, n, [this.hue(e.face).lit, this.hue(e.face).fruit, 0xffffff], 44, 6, 0.17, 1.1); break;
       case 'turn': case 'belt': { const a = this._h0 ||= new THREE.Vector3(), b = this._h1 ||= new THREE.Vector3(), h = this.sim.body.head, d = h.dout; h.dout = e.old; SnakeMesh.headAt(this.cube, this.sim.body, a, e.t); h.dout = d; SnakeMesh.headAt(this.cube, this.sim.body, b, e.t); s.kick.add(a.sub(b)); break; }
       case 'close': this.burst(P, n, 0xffffff, 10, 3, 0.09, 0.4); this.punch = -0.6; break;
-      case 'dive': this.portal(e.from, 0xffffff); this.portal(e.to, 0xffffff); this.ring(e.to, 0xffffff, 4, 0.7); this.ripple(e.to, { height: 0.42, limit: 6 }); this.burst(this.cellPos(e.to), this.normal(e.to), [0xffffff, this.w.tile[0]], 22, 5); this.dive = { t: 0, from: this.qFace.clone() }; this.faceQuat(this.qFace); break;
+      case 'dive': this.portal(e.from, 0xffffff); this.portal(e.to, 0xffffff); this.ring(e.to, 0xffffff, 4, 0.7); this.ripple(e.to, { height: 0.42, limit: 6 }); this.burst(this.cellPos(e.to), this.normal(e.to), [0xffffff, this.w.tile[0]], 22, 5); this.dive = { t: 0, from: (this.frames ? this.qCam : this.qFace).clone() }; this.faceQuat(this.qFace); break;
       case 'edge': this.faceQuat(this.qFace); break;
       case 'cut': for (const c of e.cells) this.burst(this.cellPos(c), this.normal(c), s.skin.head, 5, 2.6, 0.14, 0.6); break;
       case 'hurt': this.shake = 1; this.punch = -1.5; this.burst(this.snake.pos, n, [0xff6b7a, 0xffffff], 30, 5, 0.14, 0.8); this.ring(e.cell, 0xff6b7a, 4, 0.6); this.ripple(e.cell, { height: 0.35, limit: 7 }); break;
@@ -278,6 +304,9 @@ export class Stage {
       case 'bolt': this.strike(e.bolt); break;
       case 'zap': this.burst(P, n, [0xfff3a0, s.skin.head], 16, 5, 0.13, 0.7); break;
       case 'twistwarn': this.twAt = this.time; break;
+      case 'tide': this.isle = this.sim.isle; this.fresh = false; break;
+      case 'rise': this._rise(e); break;
+      case 'flip': this.beltDirty = true; for (const c of this.belts) { this.hopAt[c] = this.time; this.hopH[c] = 0.16; } break;
       case 'twist': this.turnSlab(e); break;
       case 'crack': this.hopAt[e.cell] = this.time; this.hopH[e.cell] = -0.09; break;
       case 'fall': this.burst(P, n, this.w.tile[0], 4, 1.4, 0.12, 0.5); break;
@@ -288,30 +317,40 @@ export class Stage {
     }
   }
 
+  /** 关卡中途冒出来的石头、冰面、岩浆口：地面先拱一下，东西再弹出来 */
+  _rise({ kind, cells }) {
+    const [list, mesh] = kind === 'rock' ? [this.rocks, this.rockM] : kind === 'ice' ? [this.ices, this.iceM] : [this.lavas, this.lavaM];
+    for (const c of cells) {
+      if (!mesh || list.length >= mesh.instanceMatrix.count) return; const i = list.push(c) - 1; mesh.count = list.length; this.risen.set(c, this.time); if (kind !== 'rock') this._shape(mesh, i, c);
+      if (kind === 'lava') { this._tint(c); this.hopAt[c] = this.time; this.hopH[c] = 0.2; } else if (kind === 'rock') this.ripple(c, { height: 0.24, limit: 2 });
+      this.burst(this.cellPos(c), this.normal(c), kind === 'ice' ? [0xffffff, 0xbfe6ff] : kind === 'lava' ? [0xff7a1c, 0x3a2329] : [this.w.rock, this.w.tile[1]], kind === 'rock' ? 12 : 3, 3.4, 0.12, 0.6);
+    }
+  }
+
   /** 落雷点：中心加四邻，红圈越收越紧 */
   mark(b) {
     const g = new THREE.Group(), red = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false });
-    for (const c of b.cells) { const d = new THREE.Mesh(this.padGeo ||= new THREE.PlaneGeometry(0.86, 0.86), red); this.cellPos(c, 0.035, d.position); d.quaternion.copy(this.basis[this.cube.face[c]]); g.add(d); }
+    for (const c of b.cells) { const d = new THREE.Mesh(this.padGeo ||= new THREE.PlaneGeometry(0.86, 0.86), red); this.cellPos(c, 0.035, d.position); d.quaternion.copy(this.cellQ(c)); g.add(d); }
     const r = new THREE.Mesh(this.ringGeo ||= new THREE.RingGeometry(0.82, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    this.cellPos(b.cell, 0.07, r.position); r.quaternion.copy(this.basis[this.cube.face[b.cell]]); g.add(r); this.fxG.add(g); this.marks.push({ g, r, red, b });
+    this.cellPos(b.cell, 0.07, r.position); r.quaternion.copy(this.cellQ(b.cell)); g.add(r); this.fxG.add(g); this.marks.push({ g, r, red, b });
   }
   strike(b) {
     const k = this.marks.findIndex((m) => m.b === b); if (k >= 0) { const m = this.marks.splice(k, 1)[0]; this.fxG.remove(m.g); m.red.dispose(); m.r.material.dispose(); }
-    const m = new THREE.Mesh(boltGeo(), new THREE.MeshBasicMaterial({ color: 0xfffbd6, transparent: true, toneMapped: false })); this.cellPos(b.cell, 0, m.position); m.quaternion.copy(this.basis[this.cube.face[b.cell]]);
+    const m = new THREE.Mesh(boltGeo(), new THREE.MeshBasicMaterial({ color: 0xfffbd6, transparent: true, toneMapped: false })); this.cellPos(b.cell, 0, m.position); m.quaternion.copy(this.cellQ(b.cell));
     this.fxG.add(m); this.strikes.push({ m, t: this.time }); this.flash = this.calm ? 0.25 : 0.8; this.shake = Math.max(this.shake, 0.35);
     this.burst(this.cellPos(b.cell), this.normal(b.cell), [0xfff3a0, 0xffffff, 0x9fd0ff], 26, 6, 0.12, 0.6); this.ripple(b.cell, { height: 0.3, limit: 4 }); this.ring(b.cell, 0xfff3a0, 3, 0.45);
   }
   /** 魔方扭转：规则那边已经一步到位，这里把整层先摆回原位再转过去 */
   turnSlab({ axis, sign, map, items }) {
-    const NN = this.cube.N ** 2, N = this.cube.N, to = new Map(), at = new THREE.Color(); for (const [c, d] of map) { this.tiles.getColorAt(c, at); to.set(d, at.clone()); }
+    const to = new Map(), at = new THREE.Color(); for (const [c, d] of map) { this.tiles.getColorAt(c, at); to.set(d, at.clone()); }
     for (const k of ['rocks', 'ices', 'lavas', 'belts']) this[k] = this[k].map((c) => map.get(c) ?? c);
-    for (const d of map.values()) { const i = d % NN; this._tint(d, ((i % N) + Math.floor(i / N)) & 1, this.cube.face[d]); }
+    for (const d of map.values()) this._tint(d);
     for (const it of items) { const v = this.views.get(it.id); if (!v) continue; const f = this.cube.face[it.cell]; v.p0 = this.cellPos(it.cell); v.q0 = this.basis[f]; v.n = V(AX[f]); }
     this.tw = { t: this.time, axis: V(AX[axis]), sign, to, items: items.map((i) => i.id) }; this.shake = Math.max(this.shake, 0.3);
   }
 
   /** 屏幕标架（右、上、朝向镜头）→ 四元数 */
-  faceQuat(out) { const s = this.sim; return out.setFromRotationMatrix(M.makeBasis(V(AX[s.right]), V(AX[s.up]), V(AX[s.face]))); }
+  faceQuat(out) { const s = this.sim; if (this.frames) return this._aim(out); return out.setFromRotationMatrix(M.makeBasis(V(AX[s.right]), V(AX[s.up]), V(AX[s.face]))); }
 
   resize() {
     const w = innerWidth, h = innerHeight; if (!w || !h) return;
@@ -325,7 +364,7 @@ export class Stage {
   // ---------------------------------------------------------------- 每帧
   update(dt, simDt = dt) {
     this.time += dt;
-    const { sim, cube, snake } = this, N = cube.N, now = this.time, NN = N * N;
+    const { sim, cube, snake } = this, N = cube.N, now = this.time;
     if (!this.dead) {
       let near = 9; const look = this.look; let bd = 1e9, has = false;
       for (const v of this.views.values()) if (v.it.kind !== 'rune' && v.it.kind !== 'spore') { const d = v.g.position.distanceTo(snake.pos); if (d < bd) { bd = d; look.copy(v.g.position); has = true; } }
@@ -341,41 +380,44 @@ export class Stage {
     const all = moving || !this.fresh || !!tw, warn = sim.twist, back = tw ? QT.setFromAxisAngle(tw.axis, -tw.sign * Math.PI / 2 * (1 - smooth((now - tw.t) / TWIST.turn))) : null, twk = tw ? smooth((now - tw.t) / TWIST.turn) : 1;
     const place = (mesh, i, c, h, sc, zs = 1, q0 = null) => {
       if (c < 0) { mesh.setMatrixAt(i, M.makeScale(0, 0, 0)); return; }
-      this.cellPos(c, h, T3); Q.copy(q0 || this.basis[cube.face[c]]); let k = sc;
+      this.cellPos(c, h, T3); Q.copy(q0 || this.cellQ(c)); let k = sc; const up = this.risen.get(c); if (up && mesh !== this.tiles) k *= pop((now - up) / 0.45);
       if (back && tw.to.has(c)) { T3.applyQuaternion(back); Q.premultiply(back); }
       if (inn < 1.6) { const e = smooth((inn - this.fly[c] * 0.55) / 0.75); T3.multiplyScalar(1 + (1 - e) * (1.1 + this.fly[c])); k *= e; Q.multiply(QS.setFromAxisAngle(this.spin[c], (1 - e) * 3.4)); }
       if (out > 0) { const e = smooth((out - this.fly[c] * 0.4) / 0.7); T3.multiplyScalar(1 + e * e * (1.5 + this.fly[c] * 1.5)); k *= 1 - e; Q.multiply(QS.setFromAxisAngle(this.spin[c], e * 4)); }
       mesh.setMatrixAt(i, M.compose(T3, Q, S.set(k, k, k * zs)));
     };
+    const isle = this.isle >= 0 && sim.tidal ? this.isle : -1; if (isle < 0 && this.isle >= 0) { this.isle = -1; this.fresh = false; }
     for (let c = 0; c < cube.count; c++) {
-      const a = now - this.hopAt[c], p = clamp((now - this.paintAt[c]) / 0.22), crk = sim.crack[c], turning = (tw && tw.to.has(c)) || (warn && warn.map.has(c));
-      if (!turning && !(a >= 0 && a < 0.6) && !(p > 0 && p < 1) && !crk && !moving && this.fresh) { if (!this.wasOn?.[c]) continue; }
+      const a = now - this.hopAt[c], p = clamp((now - this.paintAt[c]) / 0.22), crk = sim.crack[c], turning = (tw && tw.to.has(c)) || (warn && warn.map.has(c)), safe = isle >= 0 && cube.face[c] === isle;
+      if (!turning && !safe && !(a >= 0 && a < 0.6) && !(p > 0 && p < 1) && !crk && !moving && this.fresh) { if (!this.wasOn?.[c]) continue; }
       this.wasOn ||= new Uint8Array(1); if (this.wasOn.length !== cube.count) this.wasOn = new Uint8Array(cube.count);
-      this.wasOn[c] = (a >= 0 && a < 0.6) || (p > 0 && p < 1) || crk || turning ? 1 : 0;
+      this.wasOn[c] = (a >= 0 && a < 0.6) || (p > 0 && p < 1) || crk || turning || safe ? 1 : 0;
       let h = a >= 0 && a < 0.5 ? Math.sin((a / 0.5) * Math.PI) * this.hopH[c] : 0, k = 1;
       COL.copy(this.base[c]); if (p > 0) COL.lerp(this.lit[c], p);
       if (h > 0 && sim.occ[c]) h = 0;            // 蛇身底下的方块不抬，否则会把蛇吞进去
       if (crk) {
-        const age = CRUMBLE.back - crk;
+        const age = sim.crackT[c] - crk;
         if (age < CRUMBLE.crack) { h -= 0.05 + Math.random() * 0.05; COL.multiplyScalar(0.72); }
         else { const f = age - CRUMBLE.crack, back = clamp(1 - (crk - CRUMBLE.crack + 0.5) / 0.5); h -= f * f * 5; k = Math.max(0.0001, 1 - f * 2.4); if (crk < CRUMBLE.crack + 0.5) { h = -0.5 * (1 - back); k = Math.max(0.0001, back); } if (crk < CRUMBLE.crack) { h = 0; k = 1; } }
       }
       if (tw && tw.to.has(c)) COL.lerp(tw.to.get(c), 1 - twk);
       else if (turning) { const f = now - this.twAt; h += Math.abs(Math.sin(f * 15 + c)) * 0.05; COL.lerp(COL2.set(0xffffff), 0.3 + 0.3 * Math.sin(f * 15)); }
+      if (safe) COL.lerp(COL2.set(0xffe27a), 0.28 + 0.24 * Math.sin(now * 6));          // 大潮里唯一露出水面的那一面，一直闪金光
       place(this.tiles, c, c, h, k); this.tiles.setColorAt(c, COL);
     }
     this.fresh = !moving; this.tiles.instanceMatrix.needsUpdate = true; if (this.tiles.instanceColor) this.tiles.instanceColor.needsUpdate = true;
     this.core.scale.setScalar(Math.max(0.001, out > 0 ? 1 - smooth(out * 1.6) : smooth(inn * 1.3)));
-    if (this.rockM && (all || this.rockDirty)) { this.rockDirty = false; this.rocks.forEach((c, i) => place(this.rockM, i, c, 0, 1)); this.rockM.instanceMatrix.needsUpdate = true; }
-    if (this.iceM && all) { this.ices.forEach((c, i) => place(this.iceM, i, c, 0.02, 1)); this.iceM.instanceMatrix.needsUpdate = true; }
+    let rising = false; for (const t of this.risen.values()) if (now - t < 0.5) rising = true;
+    if (this.rockM && (all || rising || this.rockDirty)) { this.rockDirty = rising; this.rocks.forEach((c, i) => place(this.rockM, i, c, 0, 1)); this.rockM.instanceMatrix.needsUpdate = true; }
+    if (this.iceM && (all || rising || this.iceDirty)) { this.iceDirty = rising; this.ices.forEach((c, i) => place(this.iceM, i, c, 0.02, 1)); this.iceM.instanceMatrix.needsUpdate = true; }
     if (this.beltM) {
-      if (all) { this.belts.forEach((c, i) => place(this.beltM, i, c, 0.012, 1, 1, this._dirQuat(cube.face[c], sim.belt[c], QB))); this.beltM.instanceMatrix.needsUpdate = true; }
+      if (all || this.beltDirty) { this.beltDirty = false; this.belts.forEach((c, i) => place(this.beltM, i, c, 0.012 + (this.frames ? 0.02 : 0), cube.size(c), 1, this._dirQuat(c, sim.belt[c], QB))); this.beltM.instanceMatrix.needsUpdate = true; }
       this.beltTex.offset.y = -((now * 1.1) % 1);
     }
     if (this.bugM) this._bugs(now, simDt, place, inn < 1.6 || out > 0);
     if (this.water) {
-      const k = sim.tideAt(), y = sim.waterY(k) + Math.sin(now * 2.1) * 0.05, g = this.water, H = y + N / 2 + 0.5; g.visible = k > 0.004 && out <= 0;
-      if (g.visible) { g.body.scale.set(N + 0.95, H, N + 0.95); g.body.position.y = y - H / 2; g.foam.position.y = y; }
+      const k = sim.tideAt(), y = sim.waterY(k) + Math.sin(now * 2.1) * 0.05, g = this.water, a = sim.sea.dry, H = y + cube.half[a % 3] + 0.5, W = cube.half[(a + 1) % 3] * 2 + 0.95; g.visible = k > 0.004 && out <= 0;
+      if (g.visible) { g.quaternion.setFromUnitVectors(Y, X3.set(...AX[a])); g.body.scale.set(W, H, W); g.body.position.y = y - H / 2; g.foam.position.y = y; }
     }
     if (this.lavaM) {
       this.lavas.forEach((c, i) => {
@@ -390,7 +432,7 @@ export class Stage {
     }
     if (!this.decT || now - this.decT > 0.03 || moving) {
       this.decT = now;
-      this.decor.forEach((d, i) => { const a = (now - this.paintAt[d.c] - 0.12) / 0.45; const k = a > 0 ? pop(a) * d.s * (out > 0 ? Math.max(0.0001, 1 - out * 3) : 1) : 0.0001; if (k === d.k && k !== 0.0001) return; if (d.k === 0.0001 && k === 0.0001) return; d.k = k; Q.copy(this.basis[d.f]).multiply(QS.setFromAxisAngle(Z, d.r)); this.dec.setMatrixAt(i, M.compose(d.p, Q, S.setScalar(k))); });
+      this.decor.forEach((d, i) => { const a = (now - this.paintAt[d.c] - 0.12) / 0.45; const k = a > 0 ? pop(a) * d.s * (out > 0 ? Math.max(0.0001, 1 - out * 3) : 1) : 0.0001; if (k === d.k && k !== 0.0001) return; if (d.k === 0.0001 && k === 0.0001) return; d.k = k; Q.copy(d.q).multiply(QS.setFromAxisAngle(Z, d.r)); this.dec.setMatrixAt(i, M.compose(d.p, Q, S.setScalar(k))); });
       this.dec.instanceMatrix.needsUpdate = true;
     }
 
@@ -422,18 +464,18 @@ export class Stage {
     const u = this.skyMat.uniforms, k = 1 - Math.exp(-dt * 2.2); this.skyA.lerp(this.toA, k); this.skyB.lerp(this.toB, k); u.a.value.copy(this.skyA); u.b.value.copy(this.skyB); u.star.value += (this.star - u.star.value) * k; u.t.value = now;
   }
 
-  _dirQuat(f, d, out) { const n = AX[f], y = AX[d]; return out.setFromRotationMatrix(M.makeBasis(V([y[1] * n[2] - y[2] * n[1], y[2] * n[0] - y[0] * n[2], y[0] * n[1] - y[1] * n[0]]), V(y), V(n))); }
+  _dirQuat(c, d, out) { const n = this.cube.normal(c), y = this.cube.vec(c, d); return out.setFromRotationMatrix(M.makeBasis(V([y[1] * n[2] - y[2] * n[1], y[2] * n[0] - y[0] * n[2], y[0] * n[1] - y[1] * n[0]]), V(y), V(n))); }
   /** 甲虫：格与格之间先走到边、再翻过去，身体跟着摇 */
   _bugs(now, dt, place, moving) {
     const { sim, cube, bugV } = this; let i = 0;
     for (const g of sim.bugs) {
-      const k = smooth(g.t / 0.62), fa = cube.face[g.from], fb = cube.face[g.cell], v = bugV.get(g.id) || { q: this._dirQuat(fa, opp(g.was), new THREE.Quaternion()), t: now };
+      const k = smooth(g.t / 0.62), v = bugV.get(g.id) || { q: this._dirQuat(g.from, opp(g.was), new THREE.Quaternion()), t: now };
       bugV.set(g.id, v);
-      const go = g.from !== g.cell, near = k < 0.5, f = near || !go ? fa : fb;
-      v.q.slerp(this._dirQuat(f, opp(near || !go ? g.was : g.dir), QB), 1 - Math.exp(-dt * 16));
+      const go = g.from !== g.cell, near = k < 0.5;
+      v.q.slerp(this._dirQuat(near || !go ? g.from : g.cell, opp(near || !go ? g.was : g.dir), QB), 1 - Math.exp(-dt * 16));
       if (moving || !go) place(this.bugM, i, g.cell, 0, clamp((now - v.t) / 0.3), 1, v.q);
       else {
-        const d = AX[g.was]; this.cellPos(near ? g.from : g.cell, 0, T3); const e = this.cellPos(g.from, 0, EP); e.set(e.x + d[0] * 0.5, e.y + d[1] * 0.5, e.z + d[2] * 0.5);
+        this.cellPos(near ? g.from : g.cell, 0, T3); const e = EP.set(...cube.mid(g.from, g.was));
         T3.lerp(e, near ? k * 2 : 2 - k * 2); Q.copy(v.q).multiply(QS.setFromAxisAngle(Z, Math.sin(now * 22 + g.id) * 0.1)); this.bugM.setMatrixAt(i, M.compose(T3, Q, S.setScalar(pop((now - v.t) / 0.4))));
       }
       if (++i >= 16) break;
@@ -452,10 +494,22 @@ export class Stage {
     this.rain.instanceMatrix.needsUpdate = true; this.rain.material.opacity = 0.16 + 0.2 * l + f * 0.3;
   }
 
+  /** 多面体的镜头：朝向按蛇头所在格和下一格连续过渡，"上"永远是屏幕上的上 */
+  _aim(out) {
+    const { sim, cube } = this, h = sim.body.head, c = h.cell, m = cube.next(c, h.dout), t = clamp(sim.body.t), up = carry(sim.up, 2, h.dout, 2, cube.turn(c, h.dout));
+    const Z3 = V(cube.view(c)).lerp(EP.set(...cube.view(m)), t).normalize(), U = V(cube.vec(c, sim.up)).lerp(EP.set(...cube.vec(m, up)), t); U.addScaledVector(Z3, -U.dot(Z3));
+    if (U.lengthSq() < 0.02) U.copy(Y).applyQuaternion(this.qCam).addScaledVector(Z3, -EP.copy(Y).applyQuaternion(this.qCam).dot(Z3));       // 正好顺着视线爬：沿用镜头现在的上
+    U.normalize(); return out.setFromRotationMatrix(M.makeBasis(X3.crossVectors(U, Z3), U, Z3)).multiply(QS.setFromAxisAngle(X, cube.blocky ? 0.16 : 0.34));
+  }
   _camera(dt) {
     const { sim, cube, camera: cam } = this, N = cube.N, tgt = this._qt ||= new THREE.Quaternion();
     this.punch *= Math.exp(-dt * 6); this.shake *= Math.exp(-dt * 5);
-    if (this.view === 'play') {
+    if (this.view === 'play' && this.frames) {
+      this._aim(tgt);
+      if (this.dive) { this.dive.t += dt / (this.calm ? 0.25 : 0.6); const e = smooth(this.dive.t); this.qCam.slerpQuaternions(this.dive.from, tgt, e); this.zoom = 1 - 0.3 * Math.sin(e * Math.PI) * (this.calm ? 0 : 1); if (this.dive.t >= 1) this.dive = null; }
+      else { this.zoom += (1 - this.zoom) * (1 - Math.exp(-dt * 6)); this.qCam.slerp(tgt, 1 - Math.exp(-dt * 6)); }
+      T3.copy(this.snake.pos).multiplyScalar(0.13);
+    } else if (this.view === 'play') {
       // 越靠近棱边，镜头越提前往那一侧探头；翻过去的瞬间两面各占一半，全程连续
       const p = this.snake.pos, f = sim.face, R = V(AX[cross(sim.up, f)]), U = V(AX[sim.up]);
       const lean = (x) => Math.sign(x) * smooth((Math.abs(x) - 0.26) / 0.74) * Math.PI / 4;
@@ -513,4 +567,5 @@ export class Stage {
   project(p) { const v = p.clone().project(this.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight]; }
   render() { this.renderer.render(this.scene, this.camera); }
 }
+const X3 = new THREE.Vector3(), Y3 = new THREE.Vector3();
 const QS = new THREE.Quaternion(), ID = new THREE.Quaternion(), QT = new THREE.Quaternion(), QB = new THREE.Quaternion(), EP = new THREE.Vector3();

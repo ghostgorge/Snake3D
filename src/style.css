@@ -56,6 +56,9 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}body.
 #net div{border-radius:7px;background:color-mix(in srgb,var(--ink) 46%,transparent);display:flex;gap:2px;align-items:center;justify-content:center;flex-wrap:wrap;padding:3px;transition:background .3s}
 #net div b{width:8px;height:8px;border-radius:50%;background:var(--h);box-shadow:0 0 0 1.5px #fff}
 #net div.lit{background:var(--h)}#net div.cur{outline:3px solid var(--ink);outline-offset:0}
+#net div u{font:800 15px/1 var(--body);text-decoration:none;color:#fff;-webkit-text-stroke:3px var(--dark);paint-order:stroke fill}
+#net div.isle{outline:3px solid #ffe27a;animation:isle .45s infinite alternate}@keyframes isle{to{outline-offset:4px}}
+#net em{grid-area:1/4/2/6;align-self:center;text-align:right;font:800 15px/1 var(--body);color:var(--ink);white-space:nowrap}
 #net div.gold::after{content:"";width:11px;height:11px;border-radius:50%;background:#ffd23f;border:2px solid #fff;animation:bl .5s infinite alternate}
 @keyframes bl{to{transform:scale(.6)}}
 #pauseBtn{position:absolute;right:calc(18px + var(--sr));top:calc(14px + var(--st));pointer-events:auto}
@@ -93,7 +96,7 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}body.
 .panel .rec{display:inline-block;margin-top:4px;font-weight:700}.panel .rec.new{padding:2px 12px;border-radius:99px;background:var(--gold)}
 .facts{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:14px;align-items:center;margin:18px 0 20px}
 .facts dl{margin:0}.facts dt{font-size:14px;color:#51666b}.facts dd{margin:0;font:800 23px/1.15 var(--body)}
-.mini{display:grid;grid-template:repeat(3,19px)/repeat(4,19px);gap:2px}.mini i{border-radius:4px;background:#dfe5e1}
+.mini{display:grid;gap:2px}.mini i{border-radius:4px;background:#dfe5e1}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px}.acts .big{grid-column:1/-1}
 .unlock{display:flex;gap:12px;align-items:center;margin:0 0 18px;padding:9px 14px;border-radius:14px;background:#e4f5d6;font-weight:700}.unlock canvas{width:44px;height:44px}
 .set{display:grid;gap:4px;margin:14px 0 20px}.set label{display:flex;justify-content:space-between;align-items:center;min-height:46px;gap:18px;font-weight:600}

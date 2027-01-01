@@ -1,5 +1,5 @@
 import { Sim, rng } from './sim.js';
-import { WORLDS, worldAt, RUNES, HUES } from './worlds.js';
+import { WORLDS, CUBES, worldAt, RUNES, HUES } from './worlds.js';
 import { SKINS } from './art.js';
 import { Stage } from './stage.js';
 import { Audio } from './audio.js';
@@ -18,7 +18,7 @@ try { stage = new Stage(document.getElementById('gl')); } catch (e) {
 let sim, state = 'title', mode = 'climb', floor = 0, clock = 0, acc = 0, scale = 1, scaleTo = 1, run = null, result = null, hintT = 0, demoT = 0;
 
 const skin = () => SKINS.find((s) => s.id === save.skin) || SKINS[0];
-const dailyWorld = (n) => { const r = rng(n * 7919), w = WORLDS[n % WORLDS.length]; return { ...w, need: 3, grow: 2, speed: 5.4 + (n % 3) * 0.2, N: 9 + Math.floor(r() * 2), index: n % WORLDS.length }; };
+const dailyWorld = (n) => { const r = rng(n * 7919), w = CUBES[n % CUBES.length]; return { ...w, need: 3, grow: 3, speed: 5.5 + (n % 3) * 0.2, N: 9 + Math.floor(r() * 2), index: n % CUBES.length }; };
 
 const ui = new UI({
   play: (m) => start(m), pause: () => pause(), resume: () => { state = 'play'; audio.setDuck(1); }, again: () => start(mode), home: () => home(),
@@ -33,7 +33,7 @@ function full(v) { if (!canFull()) return; setFull(v); save.full = v; persist();
 
 // ------------------------------------------------------------------ 流程
 function demo(i = Math.min(save.start, WORLDS.length - 1)) {
-  sim = new Sim({ world: { ...worldAt(i), need: 4, rival: 0, tide: 0 }, seed: (Math.random() * 1e9) | 0 });
+  sim = new Sim({ world: { ...worldAt(i), need: WORLDS[i].shape ? 2 : 4, rival: 0, tide: 0, storm: 0, more: undefined }, seed: (Math.random() * 1e9) | 0 });
   stage.build(sim, skin(), { instant: true }); sim.events.length = 0; ui.theme(sim.world); audio.setWorld(sim.world); demoT = 0;
 }
 function home() { state = 'title'; stage.view = 'title'; scale = scaleTo = 1; stage.slow = 1; ui.intro(null); ui.screen('title'); demo(); audio.setDuck(0.75); }
@@ -67,10 +67,11 @@ function finish(win) {
     if (!old || (win && (!old.win || run.time < old.time)) || (!old.win && n > old.lit)) save.daily[run.day] = { win: win || !!old?.win, time: run.time, lit: Math.max(n, old?.lit || 0), score: Math.max(best, sim.score) }; else old.score = Math.max(best, sim.score);
   } else if (sim.score > best) { record = true; save.best[key] = sim.score; }
   const unlocked = SKINS.filter((k) => k.need && !save.owned.includes(k.id) && s[k.need.stat] >= k.need.n); save.owned.push(...unlocked.map((k) => k.id)); persist();
-  result = { mode, win, why: sim.why, score: sim.score, best: Math.max(best, sim.score), record, lit, floor: floor + 1, len: run.len, combo: run.combo, time: run.time, day: run.day, unlocked };
+  result = { shape: sim.world.shape, hue: sim.cube.hue, mode, win, why: sim.why, score: sim.score, best: Math.max(best, sim.score), record, lit, floor: floor + 1, len: run.len, combo: run.combo, time: run.time, day: run.day, unlocked };
 }
 
 // ------------------------------------------------------------------ 事件 → 声音、提示、统计
+const hueName = (f) => { const h = sim.cube.hue[f], k = HUES[h].key; return ['红绿蓝橙黄紫'[h], k[0].toUpperCase() + k.slice(1)]; };
 function react(e) {
   if (state !== 'title') stage.on(e); else if (!['rival'].includes(e.type)) stage.on(e);
   if (state === 'title') return;
@@ -80,7 +81,11 @@ function react(e) {
     case 'eat': audio.play('eat', sim.combo - 1); s.eat++; ui.pop(at(e.cell), `+${e.pts}`); buzz(12); if (e.charged) audio.play('charge'); break;
     case 'gold': audio.play('gold'); s.gold++; ui.pop(at(e.cell), `+${e.pts}`, true); buzz([10, 30, 20]); break;
     case 'rune': audio.play(e.item.rune === 'heart' ? 'life' : e.item.rune === 'star' ? 'star' : 'rune'); if (e.item.rune === 'heart') buzz([15, 30, 15]); ui.toast(L(RUNES[e.item.rune].zh, RUNES[e.item.rune].en), L(RUNES[e.item.rune].dZh, RUNES[e.item.rune].dEn)); break;
-    case 'light': s.faces++; run.faces++; audio.lit = e.lit; audio.play('light', e.lit - 1); buzz([15, 40, 35]); if (e.lit < 6) { const h = ['红', '绿', '蓝', '橙', '黄', '紫'][e.face]; ui.toast(L(`${h}面点亮`, `${HUES[e.face].key[0].toUpperCase() + HUES[e.face].key.slice(1)} face lit`), `${e.lit} / 6　+${e.bonus}`, HUES[e.face].css); scale = 0.35; } break;
+    case 'light': {
+      const F = sim.F, step = e.lit * 6 / F, h = hueName(e.face); s.faces++; run.faces++; audio.lit = Math.floor(step); audio.play('light', Math.max(0, Math.ceil(step) - 1)); buzz([15, 40, 35]);
+      if (e.lit < F) { ui.toast(L(`${h[0]}面点亮`, `${h[1]} face lit`), `${e.lit} / ${F}　+${e.bonus}${sim.world.belts ? L('　箭头反转', '　Belts reversed') : ''}`, HUES[sim.cube.hue[e.face]].css); scale = F > 8 ? 0.6 : 0.35; } break;
+    }
+    case 'rise': if (e.kind === 'rock') audio.play('pop', 1); break;
     case 'dive': audio.play('dive'); s.dives = (s.dives || 0) + 1; buzz(25); break;
     case 'nodive': audio.play('nodive'); break;
     case 'close': audio.play('close'); ui.pop(at(e.cell), L(`好险！+${e.pts}`, `Close! +${e.pts}`)); break;
@@ -98,11 +103,11 @@ function react(e) {
     case 'mark': audio.play('mark'); break;
     case 'bolt': audio.play('bolt'); break;
     case 'zap': ui.pop(at(e.cell), L('尾巴劈断了', 'Tail cut')); buzz(30); break;
-    case 'tide': audio.play('tide'); ui.toast(L('涨潮了', 'Tide rising'), L('往高处走', 'Get to high ground'), '#8fe3ff'); break;
+    case 'tide': { const k = sim.isle, h = k >= 0 && hueName(k); audio.play('tide'); ui.toast(k >= 0 ? L('大潮', 'Spring tide') : L('涨潮了', 'Tide rising'), k < 0 ? L('往高处走', 'Get to high ground') : sim.world.shape ? L('往塔尖爬', 'Climb to the top') : L(`只有${h[0]}面不会被淹`, `Only the ${h[1].toLowerCase()} face stays dry`), '#8fe3ff'); break; }
     case 'twistwarn': audio.play('mark'); break;
     case 'twist': audio.play('twist'); buzz(25); if (!save.seen.twist) { save.seen.twist = 1; ui.toast(L('整层转动', 'Layer twist'), L('果实和石头换了位置', 'Fruit and rocks moved')); } break;
     case 'die': audio.play('die'); audio.setDuck(0.3); buzz([60, 40, 90]); state = 'dying'; clock = 0; scale = 0.05; scaleTo = 1; ui.hint(''); run.pop = 0; finish(false); break;
-    case 'win': audio.play('win'); buzz([20, 40, 20, 40, 60]); s.cubes++; state = 'ascend'; clock = 0; scale = 0.25; scaleTo = 1; run.pop = 0; run.left = false; ui.hint(''); ui.toast(L('六面全亮', 'Cube complete'), L(`蜕皮 +${e.shed}　速度 +${e.speedy}`, `Shed +${e.shed}　Speed +${e.speedy}`), '#ffd23f'); if (mode === 'daily') finish(true); else { run.time += sim.time; run.combo = Math.max(run.combo, sim.maxCombo); run.len = Math.max(run.len, sim.body.len); s.len = Math.max(s.len, sim.body.len); persist(); } break;
+    case 'win': audio.play('win'); buzz([20, 40, 20, 40, 60]); s.cubes++; state = 'ascend'; clock = 0; scale = 0.25; scaleTo = 1; run.pop = 0; run.left = false; ui.hint(''); ui.toast(sim.cube.slab ? L('六面全亮', 'Cube complete') : L('全部点亮', 'All faces lit'), L(`蜕皮 +${e.shed}　速度 +${e.speedy}`, `Shed +${e.shed}　Speed +${e.speedy}`), '#ffd23f'); if (mode === 'daily') finish(true); else { run.time += sim.time; run.combo = Math.max(run.combo, sim.maxCombo); run.len = Math.max(run.len, sim.body.len); s.len = Math.max(s.len, sim.body.len); persist(); } break;
   }
 }
 

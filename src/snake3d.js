@@ -1,7 +1,7 @@
 // 蛇的外形：一根每帧重建的软管 + 一个有表情的头。
 // 逻辑按格子走，画面沿曲线走：每格是一段贝塞尔，翻棱边时是一段绕着棱的圆弧，切线处处连续。
 import * as THREE from 'three';
-import { AX } from './topo.js';
+import { AX, opp } from './topo.js';
 import { skinTexture, hatGeo } from './art.js';
 
 const RING = 12, K = 8, H = 0.33, R = 0.33;      // 每圈顶点、每格分段、离地高度、身体半径
@@ -14,7 +14,19 @@ const pushOut = (mat, d) => {
 };
 
 /** 一格之内的中心线：K+1 个采样点的位置和"上"方向。算一次就缓存在格子记录上。 */
+/** 多面体上的一格：三点贝塞尔，棱上的法线由两侧取平均，翻棱自然圆滑 */
+function bend(q, e) {
+  const key = `${e.din}|${e.dout}|${e.warpIn ? 1 : 0}${e.warpOut ? 1 : 0}`; if (e.key === key) return e.pts; e.key = key;
+  const pts = e.pts || (e.pts = new Float32Array((K + 1) * 6)), back = opp(e.din), n = q.normal(e.cell), P = e.cell * 3, A = q.mid(e.cell, back), D = q.mid(e.cell, e.dout), a = q.rise(e.cell, back), d = q.rise(e.cell, e.dout), io = q.vec(e.cell, e.dout), ii = q.vec(e.cell, e.din);
+  for (let k = 0; k <= K; k++) { const t = k / K, s = 1 - t; for (let x = 0; x < 3; x++) {
+    const c = q.pos[P + x], from = e.warpIn ? c - n[x] * 0.9 : A[x] + a.u[x] * H * a.k, to = e.warpOut ? c - n[x] * 0.9 : D[x] + d.u[x] * H * d.k;
+    pts[k * 6 + x] = s * s * from + 2 * s * t * (c + n[x] * H) + t * t * to;
+    pts[k * 6 + 3 + x] = e.warpIn ? -io[x] * s + n[x] * t : e.warpOut ? n[x] * s + ii[x] * t : s * s * a.u[x] + 2 * s * t * n[x] + t * t * d.u[x];
+  } }
+  return pts;
+}
 function curve(cube, e, prev) {
+  if (!cube.slab) return bend(cube, e);
   const f = cube.face[e.cell], pf = prev && !e.warpIn ? cube.face[prev.cell] : f;
   const key = `${e.dout}|${pf}|${e.warpIn ? 1 : 0}${e.warpOut ? 1 : 0}`;
   if (e.key === key) return e.pts;

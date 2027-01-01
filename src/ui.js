@@ -1,9 +1,8 @@
 // 界面层。只读游戏状态、只发回调，不改规则。
-import { AX, opp } from './topo.js';
 import { HUES, WORLDS, RUNES } from './worlds.js';
 import { SKINS, drawIcon } from './art.js';
 import { save, persist, L, dayNumber } from './save.js';
-import { NET, shareText, poster, mmss } from './share.js';
+import { tiles, shareText, poster, mmss } from './share.js';
 import { COMBO_TIME, DIVE_COST, MAX_LIVES } from './sim.js';
 import { canFull, isFull } from './full.js';
 
@@ -33,7 +32,7 @@ export class UI {
     this.cb = cb; this.shown = 0; this.netKey = ''; this.chipKey = '';
     const arc = (a, b) => { const p = (t) => [50 + 46 * Math.cos(t), 50 + 46 * Math.sin(t)].map((v) => v.toFixed(1)).join(' '); return `<path d="M${p(a)}A46 46 0 0 1 ${p(b)}"/>`; };
     $('#arcs').innerHTML = [0, 1, 2].map((i) => arc(-Math.PI / 2 + i * 2.094 + 0.16, -Math.PI / 2 + (i + 1) * 2.094 - 0.16)).join('');
-    $('#net').innerHTML = '<div></div>'.repeat(6);
+    $('#net').innerHTML = '<div></div>'.repeat(6) + '<em></em>';
     const heart = '<svg viewBox="0 0 24 24"><path d="M12 20C2 13 4 5 9 5c2 0 3 1.5 3 3 0-1.5 1-3 3-3 5 0 7 8-3 15z"/></svg>'; $('#lives').innerHTML = heart.repeat(MAX_LIVES);
     const on = (id, f) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); cb.click(); f(); });
     on('#play', () => cb.play('climb')); on('#daily', () => this.dailyPanel()); on('#zen', () => cb.play('zen')); on('#skins', () => this.skinPanel());
@@ -68,12 +67,16 @@ export class UI {
     const c = $('#combo'); c.classList.toggle('on', sim.combo > 1);
     if (sim.combo > 1) { c.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, sim.comboT / COMBO_TIME))})`; c.lastChild.textContent = `×${sim.mult}`; }
     // 罗盘：以当前面为中心展开。上下左右就是按那个方向会翻到的面，最右边是正对面（穿心会到的面）
-    const f = sim.face, order = [[sim.up, 1, 2], [opp(sim.right), 2, 1], [f, 2, 2], [sim.right, 2, 3], [opp(sim.up), 3, 2], [opp(f), 2, 5]];
+    // 多面体没有固定的展开图，就从蛇头往四个方向各直走一趟，看先碰到哪个面
+    const f = sim.face, q = sim.cube, hue = q.hue, at = sim.body.head.cell, go = (s) => { if (q.slab) return sim.world4(s); let c = at, d = sim.world4(s); for (let i = 0; i < 40 && q.face[c] === f; i++) { const m = q.next(c, d); d = q.turn(c, d); c = m; } return q.face[c]; };
+    if (this.netAt !== at || this.netUp !== sim.up) { this.netAt = at; this.netUp = sim.up; this.net = [[go(0), 1, 2], [go(3), 2, 1], [f, 2, 2], [go(1), 2, 3], [go(2), 3, 2], [q.face[q.anti[at]], 2, 5]]; }
+    const order = this.net, isle = sim.tidal ? sim.isle : -1;
     const gold = new Set([...sim.items.values()].filter((i) => i.kind === 'gold').map((i) => sim.cube.face[i.cell]));
-    const key = order.map(([k]) => `${k}${sim.faces[k].count}${gold.has(k)}`).join();
+    const key = order.map(([k]) => `${k},${sim.faces[k].count}${gold.has(k)}${isle === k}`).join();
     if (key !== this.netKey) {
       this.netKey = key; const cells = $('#net').children;
-      order.forEach(([k, r, col], i) => { const e = cells[i], q = sim.faces[k]; e.style.gridArea = `${r}/${col}`; e.style.setProperty('--h', HUES[k].css); e.className = (q.lit ? 'lit ' : '') + (i === 2 ? 'cur ' : '') + (gold.has(k) ? 'gold' : ''); e.innerHTML = q.lit || gold.has(k) ? '' : '<b></b>'.repeat(q.need - q.count); });
+      order.forEach(([k, r, col], i) => { const e = cells[i], q = sim.faces[k], left = q.need - q.count; e.style.gridArea = `${r}/${col}`; e.style.setProperty('--h', HUES[hue[k]].css); e.className = (q.lit ? 'lit ' : '') + (i === 2 ? 'cur ' : '') + (isle === k ? 'isle ' : '') + (gold.has(k) ? 'gold' : ''); e.innerHTML = q.lit || gold.has(k) ? '' : left > 4 ? `<u>${left}</u>` : '<b></b>'.repeat(left); });
+      cells[6].textContent = sim.F === 6 && sim.cube.slab ? '' : `${sim.faces.filter((x) => x.lit).length}/${sim.F}`;
     }
     const btn = $('#diveBtn'); if (this.en !== sim.energy) { this.en = sim.energy; [...$('#arcs').children].forEach((p, i) => p.setAttribute('class', i < sim.energy ? 'f' : '')); btn.classList.toggle('ready', sim.energy >= DIVE_COST); }
     if (this.lv !== sim.lives) { const less = this.lv > sim.lives; this.lv = sim.lives; [...$('#lives').children].forEach((h, i) => h.classList.toggle('on', i < sim.lives)); $('#lives').hidden = sim.mode !== 'climb'; $('#lives').classList.toggle('bump', !less); void $('#lives').offsetWidth; }
@@ -81,7 +84,7 @@ export class UI {
     if (ck !== this.chipKey) { this.chipKey = ck; box.innerHTML = ''; for (const k of ef) { const e = el('div', 'chip'), cv = document.createElement('canvas'); cv.width = cv.height = 48; const g = cv.getContext('2d'); g.fillStyle = '#' + RUNES[k].color.toString(16).padStart(6, '0'); g.fillRect(0, 0, 48, 48); const ic = document.createElement('canvas'); ic.width = ic.height = 48; drawIcon(ic.getContext('2d'), k, 48, '#17323a'); g.drawImage(ic, 0, 0); e.append(cv, el('span', '', '')); box.append(e); } }
     ef.forEach((k, i) => { const t = `${L(RUNES[k].zh, RUNES[k].en)} ${Math.max(1, Math.ceil(fx[k]))}`; if (box.children[i].lastChild.textContent !== t) box.children[i].lastChild.textContent = t; });
   }
-  resetHud(score = 0) { this.shown = score; this.netKey = this.chipKey = ''; this.en = this.lv = -1; $('#fx').innerHTML = ''; $('#toast').innerHTML = ''; }
+  resetHud(score = 0) { this.shown = score; this.netKey = this.chipKey = ''; this.en = this.lv = this.netAt = -1; $('#fx').innerHTML = ''; $('#toast').innerHTML = ''; }
   pop([x, y], text, big) { const e = el('div', 'pop' + (big ? ' big' : ''), text); e.style.transform = `translate(${x}px,${y - 30}px) translateX(-50%)`; $('#fx').append(e); setTimeout(() => e.remove(), 900); }
   toast(text, sub = '', color = '#fff') { const e = el('div', '', `${text}${sub ? `<small>${sub}</small>` : ''}`); e.style.setProperty('--c', color); $('#toast').replaceChildren(e); setTimeout(() => e.remove(), 1500); }
   hint(html) { const h = $('#hint'); if (this.hintNow === html) return; this.hintNow = html; if (html) h.innerHTML = html; h.classList.toggle('on', !!html); }
@@ -117,7 +120,7 @@ export class UI {
 
   result(r, stage, w) {
     const why = { self: L('咬到了自己', 'You bit yourself'), rock: L('撞上了石头', 'You hit a rock'), lava: L('被岩浆烫到了', 'Burned by lava'), hole: L('踩空掉了下去', 'You fell through a hole'), rival: L('撞上了影蛇', 'You hit the shadow snake'), bug: L('撞上了甲虫', 'You hit a beetle'), bolt: L('被雷劈中了', 'Struck by lightning'), drown: L('憋不住气了', 'You ran out of air') }[r.why] || '';
-    const win = r.win, mini = `<div class="mini">${NET.map((row, y) => row.map((f, x) => (f === null ? '' : `<i style="grid-area:${y + 1}/${x + 1};${r.lit[f] ? `background:${HUES[f].css}` : ''}"></i>`)).join('')).join('')}</div>`;
+    const win = r.win, net = tiles(r), mini = `<div class="mini" style="grid-template:repeat(${net.length},19px)/repeat(${net[0].length},19px)">${net.map((row, y) => row.map((f, x) => (f === null ? '' : `<i style="grid-area:${y + 1}/${x + 1};${r.lit[f] ? `background:${HUES[r.hue[f]].css}` : ''}"></i>`)).join('')).join('')}</div>`;
     const p = this.open(`<h2>${win ? L('六面全亮！', 'All six lit!') : why}</h2><p class="sub">${r.mode === 'daily' ? L(`今日立方 #${r.day}`, `Daily cube #${r.day}`) : r.mode === 'zen' ? L('禅', 'Zen') : L(`第 ${r.floor} 层 · ${w.zh}`, `Floor ${r.floor} · ${w.en}`)}</p><div class="num">${r.score}</div><span class="rec ${r.record ? 'new' : ''}">${r.record ? L('新纪录', 'New best') : L(`最高分 ${r.best}`, `Best ${r.best}`)}</span>
       <div class="facts">${mini}<dl><dt>${L('长度', 'Length')}</dt><dd>${r.len}</dd></dl><dl><dt>${L('最高连击', 'Best combo')}</dt><dd>${r.combo}</dd></dl><dl><dt>${L('用时', 'Time')}</dt><dd>${mmss(r.time)}</dd></dl></div>
       ${r.unlocked.map((s) => `<div class="unlock" data-s="${s.id}">${L(`解锁皮肤：${s.zh}`, `New skin: ${s.en}`)}</div>`).join('')}

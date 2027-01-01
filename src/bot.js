@@ -6,11 +6,15 @@ export function drive(sim, skill = 1, rand = Math.random) {
   const b = sim.body, h = b.head, cube = sim.cube;
   if (sim.ice[h.cell] || b.turned || b.t > 0.4 || b.botAt === h.id) return;
   b.botAt = h.id;
-  if (skill < 1 && rand() < (1 - skill) * 0.1) return;          // 走神：这一格没看路，直着走
+  // 走神：这一格没看路，直着走。速度越快、天越黑，越容易看漏，和真人一样
+  if (skill < 1 && rand() < (1 - skill) * 0.1 * (sim.speed / 4.8) ** 2 * (2.2 - 1.2 * sim.light)) return;
   const len = b.solidLen;
   const bugs = new Set(); for (const g of sim.bugs) { bugs.add(g.cell); bugs.add(cube.next(g.cell, g.dir)); }
-  const sunk = sim.floods(h.cell);
-  const bad = (c) => !!sim.danger(c) || (!sim.effects.star && (sim.lavaState(c) > 0 || sim.crack[c] > 0 || bugs.has(c) || sim.items.get(c)?.kind === 'spore' || (!sunk && sim.floods(c)) || sim.marked(c)));
+  // 涨潮：水下的格子只要游得回岸上就算能走，气量按"回岸要几格"来算
+  let shore = null, reach = 0;
+  if (sim.tidal) { const dry = []; for (let c = 0; c < cube.count; c++) if (!sim.floods(c) && !sim.solid[c]) dry.push(c); shore = cube.dist(dry, (c) => !!sim.solid[c]); reach = (sim.air - 1.2) * sim.speed; }
+  const deep = (c) => !!shore && shore[c] > 0 && shore[c] + 2 > reach, sunk = deep(h.cell) || (!!shore && shore[h.cell] > 0 && shore[h.cell] + 4 > reach);
+  const bad = (c) => !!sim.danger(c) || (!sim.effects.star && (sim.lavaState(c) > 0 || sim.crack[c] > 0 || bugs.has(c) || sim.items.get(c)?.kind === 'spore' || (!sunk && deep(c)) || sim.marked(c)));
   let goals = [...sim.items.values()].filter((i) => i.kind !== 'spore').map((i) => i.cell);
   if (sunk) {                                                   // 快被淹了：先往水面上走，攒够能量就直接穿心
     if (sim.energy >= 3 && !sim.floods(cube.anti[h.cell])) return void sim.dive();

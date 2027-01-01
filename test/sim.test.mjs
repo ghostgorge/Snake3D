@@ -143,11 +143,11 @@ test('甲虫从不主动走进蛇头两步以内，撞上算死，穿心落地�
 });
 test('落雷先预警再劈：劈中身体断尾，劈中头才算死', () => {
   const s = at('storm'); s.body.len = 4; s.runeT = 99; s.boltT = 0; s.tick(DT); assert.equal(s.bolts.length, 1); assert.ok(s.bolts[0].t > 1.2);
-  const q = at('storm'); q.boltT = 99; run(q, 2); q.body.pending = 12; run(q, 5); const len = q.body.len, c = q.body.cells[7].cell; q.bolts = [{ cell: c, cells: [c], t: 0.001 }]; q.tick(DT); assert.equal(q.over, null); assert.ok(q.body.len < len && q.body.len >= 3);
+  const q = at('storm'); q.boltT = 99; q.solid.fill(0); run(q, 2); q.body.pending = 12; run(q, 5); const len = q.body.len, c = q.body.cells[7].cell; q.bolts = [{ cell: c, cells: [c], t: 0.001 }]; q.tick(DT); assert.equal(q.over, null); assert.ok(q.body.len < len && q.body.len >= 3);
   const d = at('storm'), h = d.body.head.cell; d.bolts = [{ cell: h, cells: [h], t: 0.001 }]; d.tick(DT); assert.equal(d.why, 'bolt');
 });
-test('雷雨的明暗只跟时间走，且一轮里大半时间是亮的', () => {
-  const s = at('storm'); let lit = 0; for (let t = 0; t < 14; t += 0.1) { s.time = t; assert.ok(s.light >= 0 && s.light <= 1); lit += s.light > 0.5; } assert.ok(lit > 80 && lit < 110); assert.equal(at('garden').light, 1);
+test('雷雨的明暗只跟时间走，一轮 14 秒里亮着的不少于一半', () => {
+  const s = at('storm'); let lit = 0; for (let t = 0; t < 14; t += 0.1) { s.time = t; assert.ok(s.light >= 0 && s.light <= 1); lit += s.light > 0.5; } assert.ok(lit >= 70 && lit < 90, String(lit)); assert.equal(at('garden').light, 1);
 });
 test('传送带强制转向，带上按键无效，出来才生效；迎着箭头只是穿过', () => {
   const s = mk(0); const c = ahead(s), r = s.right; s.belt[c] = r; while (s.body.head.cell !== c) s.tick(DT); assert.equal(s.body.head.dout, r); s.press(0); s.tick(DT); assert.equal(s.body.head.dout, r);
@@ -160,14 +160,48 @@ test('毒菇让身体变长、断连击，磁石不吸它；无敌时吃掉反�
 });
 test('涨潮：底面会被淹、顶面不会；憋气用完才淹死，出水马上恢复', () => {
   const s = at('tide'); s.time = 12; const y = s.waterY(); for (let c = 0; c < s.cube.count; c++) { const f = s.cube.face[c]; if (f === 4) assert.ok(s.under(c, y)); if (f === 1) assert.ok(!s.under(c, y)); } s.time = 2; assert.equal(s.tideAt(), 0);
-  const q = at('tide'); q.time = 11; q.tideAt = () => 1; q.under = () => true; for (const t of [4, 2]) { q.items.clear(); q.body.head; let n = 0; while (n++ < t / DT && !q.over) { q.occ.fill(0); q.tick(DT); } if (t === 4) { assert.equal(q.over, null); assert.ok(q.air < 1.5); } } assert.equal(q.why, 'drown');
+  const q = at('tide'); q.solid.fill(0); q.time = 11; q.tideAt = () => 1; q.under = () => true; for (const t of [4, 2]) { q.items.clear(); q.body.head; let n = 0; while (n++ < t / DT && !q.over) { q.occ.fill(0); q.tick(DT); } if (t === 4) { assert.equal(q.over, null); assert.ok(q.air < 1.5); } } assert.equal(q.why, 'drown');
 });
 test('魔方扭转：不碰蛇，石头果实一个不多一个不少，格子互不重叠', () => {
   let turns = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const s = at('rubik', { seed }); s.runeT = 1e9; const rocks = s.solid.reduce((a, b) => a + b, 0), turn = s._turnSlab;
-    s._turnSlab = function (w) { const body = this.body.cells.map((e) => e.cell).join(), n = this.items.size, kinds = [...this.items.values()].map((i) => i.id).sort().join(); turn.call(this, w); turns++; assert.equal(this.body.cells.map((e) => e.cell).join(), body); assert.equal(this.items.size, n); assert.equal([...this.items.values()].map((i) => i.id).sort().join(), kinds); assert.equal(this.solid.reduce((a, b) => a + b, 0), rocks); for (const [c, i] of this.items) { assert.equal(i.cell, c); assert.ok(!this.solid[c] && !this.occ[c]); } };
+    s._turnSlab = function (w) { const body = this.body.cells.map((e) => e.cell).join(), n = this.items.size, kinds = [...this.items.values()].map((i) => i.id).sort().join(); turn.call(this, w); turns++; assert.equal(this.body.cells.map((e) => e.cell).join(), body); assert.equal(this.items.size, n); assert.equal([...this.items.values()].map((i) => i.id).sort().join(), kinds); assert.equal(this.solid.reduce((a, b) => a + b, 0), rocks); for (const [c, i] of this.items) { assert.equal(i.cell, c); assert.ok(!this.solid[c] && !(this.occ[c] & 3)); } };
     run(s, 60, () => { drive(s, 1); s.events.length = 0; });
   }
   assert.ok(turns > 12, `转了 ${turns} 次`);
+});
+
+// ---------------------------------------------------------------- 3.2：越到后面越凶
+const light = (s, n) => { for (let f = 0; f < n; f++) { s.faces[f].lit = true; s.faces[f].count = s.faces[f].need; } s._heat = s.heat; };
+test('大潮淹掉五个面：第二次涨潮起只有一面露在水上，朝向每次会变，而且提前 3 秒预警', () => {
+  const dry = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = at('tide', { seed }); s.solid.fill(0); let warned = -1;
+    for (let i = 0; i < 60 / DT; i++) {
+      s.occ.fill(0); s.items.clear(); s.body.len = 3; s.body.pending = 0; s.air = 4.5; s.over = null; s.tick(DT);
+      for (const e of s.events.splice(0)) if (e.type === 'tide') { warned = s.time; if (e.sea.i === 0) assert.equal(e.sea.big, false, '第一次是小潮'); else assert.equal(e.sea.big, true); }
+      if (s.tideAt() > 0.999 && s.sea.big) {
+        const y = s.waterY(), up = s.cube.cells.map((l) => l.filter((c) => !s.under(c, y)).length); assert.equal(up.filter((n) => n > 0).length, 1, '只剩一面'); assert.equal(up[s.isle], s.cube.cells[s.isle].length, '那一面整面都是干的');
+        dry.add(s.isle); assert.ok(s.time - warned > 5, `从预警到涨满 ${s.time - warned}`);
+      }
+    }
+  }
+  assert.ok(dry.size >= 4, [...dry].join());
+});
+test('虚空的洞要 14 秒才长回来，后期 24 秒', () => {
+  for (const [lit, want] of [[0, 14], [5, 24]]) {
+    const s = at('void'); light(s, lit); const c = s.body.cells[s.body.len].cell; let t0 = -1, t1 = -1;
+    for (let i = 0; i < 40 / DT && t1 < 0; i++) { s.items.clear(); s.occ.fill(0); s.solid.fill(0); s.over = null; s.effects.star = 9; if (t0 >= 0) s.body.t = 0; s.tick(DT); for (const e of s.events.splice(0)) { if (e.type === 'fall' && e.cell === c && t0 < 0) t0 = s.time; if (e.type === 'regrow' && e.cell === c) t1 = s.time; } }
+    assert.ok(t0 >= 0 && Math.abs(t1 - t0 - want) < 1.2, `点亮 ${lit} 面：洞开了 ${(t1 - t0).toFixed(1)} 秒`);
+  }
+});
+test('魔方越转越勤，点亮两面后会两层一起转；格子一一对应，不丢不重', () => {
+  const count = (lit) => { const s = at('rubik'); let n = 0, two = 0; for (let i = 0; i < 60 / DT; i++) { light(s, lit); s.over = null; s.effects.star = 9; if (i % 30 === 0) drive(s, 1); if (s.twist) { if (s.twist.layers === 2) two++; const m = s.twist.map; assert.deepEqual([...m.keys()].sort((a, b) => a - b), [...m.values()].sort((a, b) => a - b)); } s.tick(DT); n += s.events.splice(0).filter((e) => e.type === 'twist').length; } return [n, two]; };
+  const [a, a2] = count(0), [b, b2] = count(4); assert.ok(a >= 8 && b > a, `前期 ${a} 次/分，后期 ${b} 次/分`); assert.equal(a2, 0); assert.ok(b2 > 0);
+});
+test('每点亮一面机关升级：冒新石头、冰面变大、传送带反转；新石头不贴着蛇、不压果实、不堵死路', () => {
+  const rise = (id) => { const s = at(id, { seed: 9 }); let n = 0; for (let k = 0; k < 5; k++) { light(s, k + 1); s._escalate(); const near = s.cube.dist(s.body.head.cell, null, 6); for (const e of s.events.splice(0)) if (e.type === 'rise') for (const c of e.cells) { n++; assert.ok(near[c] < 0, '离蛇头太近'); assert.ok(!s.items.has(c), '压住道具'); } } const open = []; for (let c = 0; c < s.cube.count; c++) if (!s.solid[c]) open.push(c); const d = s.cube.dist(open[0], (c) => !!s.solid[c]); assert.ok(open.every((c) => d[c] >= 0), '有格子走不到'); return n; };
+  for (const id of ['dunes', 'frost', 'forge', 'ring', 'cross']) assert.ok(rise(id) > 0, id);
+  const s = at('temple'), was = s.belt.slice(); light(s, 1); s._escalate(); for (let c = 0; c < was.length; c++) assert.equal(s.belt[c], was[c] < 0 ? -1 : opp(was[c])); assert.ok(s.events.some((e) => e.type === 'flip'));
 });

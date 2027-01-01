@@ -6,7 +6,12 @@ import { WORLDS, worldAt } from '../src/worlds.js';
 import { drive } from '../src/bot.js';
 
 
-test('难度：相邻两层之间没有断崖（普通玩家机器人，固定种子）', () => {
-  const rate = WORLDS.map((_, w) => { let bad = 0, t = 0; for (let g = 0; g < 14; g++) { const r = rng(g * 977 + w * 31 + 7), s = new Sim({ world: worldAt(w), seed: g * 101 + w }); while (!s.over && s.time < 120) { drive(s, 0.6, r); s.tick(1 / 60); s.events.length = 0; } t += s.time; bad += s.over === 'dead'; } return bad / t * 60; });
-  assert.ok(rate[1] < 0.8, `第 2 层每分钟失误 ${rate[1].toFixed(2)}，旧版是 1.20`); assert.ok(Math.max(...rate) < 1.2, rate.map((x) => x.toFixed(2)).join(' '));
+// 固定种子，所以结果每次一样。"熟手"偶尔看错一步，"满分"从不看错，用来确认死亡来自失误而不是运气。
+const rate = (w, skill, n) => { let win = 0; for (let g = 0; g < n; g++) { const r = rng(g * 977 + w * 31 + 7), s = new Sim({ world: worldAt(w), seed: g * 101 + w }); while (!s.over && s.time < 200) { drive(s, skill, r); s.tick(1 / 60); s.events.length = 0; } win += s.over === 'win'; } return win / n; };
+const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, pct = (a) => a.map((x) => Math.round(x * 100)).join(' ');
+
+test('难度一路往上：把十九层切成四段，熟手的通关率一段比一段低，第二层不再是门槛', () => {
+  const r = WORLDS.map((_, w) => rate(w, 0.85, 24)), part = [r.slice(0, 5), r.slice(5, 10), r.slice(10, 15), r.slice(15)].map(avg);
+  for (let i = 1; i < 4; i++) assert.ok(part[i] < part[i - 1], `${pct(part)} ｜ ${pct(r)}`);
+  assert.ok(part[0] > 0.7 && part[3] < 0.5, `${pct(part)} ｜ ${pct(r)}`); assert.ok(r[1] >= avg(r.slice(4, 8)) - 0.05, `第 2 层 ${pct(r)}`);
 });

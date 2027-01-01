@@ -15,6 +15,9 @@ export const cross = (a, b) => CROSS[a][b];
 export const faceU = (f) => ((f % 3) + 1) % 3;
 export const faceV = (f) => cross(f, faceU(f));
 
+/** 走了一步之后屏幕的"上"变成哪个方向：它和前进方向的相对关系不变。n、h 是原来的法线和前进方向，n2、h2 是新的 */
+export const carry = (up, n, h, n2, h2) => (up === h ? h2 : up === opp(h) ? opp(h2) : up === cross(n, h) ? cross(n2, h2) : opp(cross(n2, h2)));
+
 /** 翻过棱边：从面 n 朝方向 d 走出去时，附着在蛇身上的任意轴向怎么变。 */
 export const rollDir = (x, n, d) =>
   x === n ? d : x === opp(n) ? opp(d) : x === d ? opp(n) : x === opp(d) ? n : x;
@@ -73,8 +76,16 @@ export function makeCube(N) {
       nbr[c * 6 + d] = lookup.get(key(...q));
     }
   }
+  const mid = Math.floor(N / 2);
   const cube = {
     N, count, pos, face, nbr, anti,
+    // 下面这几项是和 solids.js 共用的接口：法线、切向、棱边中点、面的清单……
+    F: 6, hue: [0, 1, 2, 3, 4, 5], cells: [0, 1, 2, 3, 4, 5].map((f) => Array.from({ length: N * N }, (_, i) => f * N * N + i)), half: [N / 2, N / 2, N / 2],
+    nrm: (c) => face[c], normal: (c) => AX[face[c]], vec: (c, d) => AX[d], size: () => 1,
+    mid: (c, d) => [0, 1, 2].map((k) => pos[c * 3 + k] + AX[d][k] * 0.5),
+    tangents: (c) => { const u = faceU(face[c]), v = faceV(face[c]); return [u, v, opp(u), opp(v)]; },
+    near: (c, v) => [0, 1, 2, 3, 4, 5].reduce((a, d) => { const k = (x) => (x % 3 === face[c] % 3 ? -9 : AX[x][0] * v[0] + AX[x][1] * v[1] + AX[x][2] * v[2]); return k(d) > k(a) ? d : a; }, 0),      // 最接近向量 v 的那个方向
+    start: { cell: 2 * N * N + N + mid, up: 1, dir: 1 },          // 正面（+Z）中间偏下，朝屏幕上方
     next: (c, d) => nbr[c * 6 + d],
     /** 从 c 朝 d 走一步之后的前进方向 */
     turn: (c, d) => (face[nbr[c * 6 + d]] === face[c] ? d : opp(face[c])),

@@ -71,17 +71,25 @@ run('触屏：滑动转向、轻点穿心', { hasTouch: true, isMobile: true, vi
   await page.evaluate(() => { cube.sim.energy = 3; cube.sim.items.clear(); }); const f = (await st()).face;
   await page.touchscreen.tap(150, 300); await page.waitForFunction((f) => cube.sim.face !== f && cube.sim.energy === 0, f); assert.equal((await st()).state, 'play');
 });
-for (const [from, to] of [[4, 8], [9, 13]]) run(`第 ${from}–${to} 层都能开局并真实跑起来`, {}, async ({ page, until }) => {
+for (const [from, to] of [[3, 6], [7, 10], [11, 14], [15, 17], [18, 20]]) run(`第 ${from}–${to} 层都能开局并真实跑起来`, {}, async ({ page, until }) => {
   await page.click('#play'); await until('play');
   for (let f = from; f <= to; f++) {
     await page.evaluate((f) => { cube.floor = f - 1; cube.enter({ score: 0, energy: 3, combo: 0, lives: 3 }); window.bot = setInterval(() => cube.state === 'play' && cube.drive(cube.sim, 1), 4); }, f);
-    await until('intro'); await page.waitForFunction(() => cube.sim.time > 1.2); await page.evaluate(() => { const s = cube.sim; if (s.world.twist) s.twistT = 0; if (s.world.storm) s.boltT = 0; if (s.world.tide) s.time = 10.5; });
+    await until('intro'); await page.waitForFunction(() => cube.sim.time > 1.2); await page.evaluate(() => { const s = cube.sim; if (s.world.twist) s.twistT = 0; if (s.world.storm) s.boltT = 0; if (s.world.tide) s.time = 20; s.faces[s.face].count = s.faces[s.face].need; s.faces[s.face].lit = true; s._escalate(); });
     const t = await page.evaluate(() => cube.sim.time); await page.waitForFunction((t) => cube.sim.time > t + 2.2, t); await page.evaluate(() => clearInterval(window.bot));
   }
 });
+run('多面体：点亮全部面算通关，结算图与分享文字跟着面数走', { permissions: ['clipboard-read', 'clipboard-write'] }, async ({ page, until }) => {
+  await page.click('#play'); await until('play');
+  await page.evaluate(() => { cube.floor = 18; cube.enter({ score: 0, energy: 3, combo: 0, lives: 0 }); }); await until('play'); assert.equal(await page.evaluate(() => cube.sim.F), 20);
+  await page.waitForFunction(() => document.querySelector('#net em').textContent === '0/20');
+  await page.evaluate(() => { const s = cube.sim; for (let f = 0; f < 7; f++) { s.faces[f].lit = true; s.faces[f].count = s.faces[f].need; } s.lives = 0; s.effects = {}; s.items.clear(); s.solid.fill(1); }); await until('result');
+  assert.equal(await page.locator('.mini i').count(), 20); await page.click('#sh'); await page.click('#cp'); await page.waitForFunction(() => document.querySelector('#cp').textContent === '已复制');
+  const text = await page.evaluate(() => navigator.clipboard.readText()); assert.equal([...text].filter((c) => '🟥🟩🟦🟧🟨🟪⬜'.includes(c)).length, 20, text); assert.ok((await page.getAttribute('.share img', 'src')).length > 20000, '海报有内容');
+});
 run('首页选层：前后切换、到头禁用', {}, async ({ page }) => {
   await page.evaluate(() => { cube.save.stats.world = 5; cube.save.start = 3; cube.home(); }); const b = page.locator('#floors button'), t = page.locator('#floors span');
-  assert.match(await t.textContent(), /第 4 层.*虫谷/); await b.nth(1).click(); assert.match(await t.textContent(), /第 5 层.*雷雨/); assert.equal(await b.nth(1).isDisabled(), true); await b.nth(0).click(); assert.match(await t.textContent(), /虫谷/);
+  assert.match(await t.textContent(), /第 4 层.*霜湖/); await b.nth(1).click(); assert.match(await t.textContent(), /第 5 层.*虫谷/); assert.equal(await b.nth(1).isDisabled(), true); await b.nth(0).click(); assert.match(await t.textContent(), /霜湖/);
 });
 // 软件渲染很吃 CPU，同时最多跑两项
 await Promise.all([0, 1].map(async () => { while (jobs.length) await jobs.shift()(); }));

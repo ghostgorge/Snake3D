@@ -4,7 +4,9 @@ import { L } from './save.js';
 
 // 展开图：上 / 左 前 右 后 / 下
 export const NET = [[null, 1, null, null], [3, 2, 0, 5], [null, 4, null, null]];
-export const netEmoji = (lit) => NET.map((r) => r.map((f) => (f === null ? '⬛' : lit[f] ? HUES[f].emoji : '⬜')).join('')).join('\n');
+/** 立方体摊成展开图；多面体没有固定的摊法，按行排开 */
+export const tiles = (r) => { if (!r.shape) return NET; const w = r.lit.length > 8 ? 5 : 4, rows = []; for (let i = 0; i < r.lit.length; i += w) rows.push(Array.from({ length: w }, (_, k) => (i + k < r.lit.length ? i + k : null))); return rows; };
+export const netEmoji = (r) => tiles(r).map((row) => row.map((f) => (f === null ? (r.shape ? '' : '⬛') : r.lit[f] ? HUES[r.hue[f]].emoji : '⬜')).join('')).join('\n');
 
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 export function shareText(r) {
@@ -14,7 +16,7 @@ export function shareText(r) {
     ? (n === 6 ? L(`六面全亮 ${mmss(r.time)}`, `All six lit in ${mmss(r.time)}`) : L(`点亮 ${n}/6 面`, `${n}/6 faces lit`))
     : L(`爬到第 ${r.floor} 层`, `Reached floor ${r.floor}`);
   const url = /^https?:/.test(location.protocol) && !/localhost$|^127\./.test(location.hostname) && self === top ? `\n${location.origin}${location.pathname}` : '';
-  return `${head}\n${line} · ${L(`${r.score} 分`, `${r.score} pts`)}\n${netEmoji(r.lit)}${url}`;
+  return `${head}\n${line} · ${L(`${r.score} 分`, `${r.score} pts`)}\n${netEmoji(r)}${url}`;
 }
 
 export function poster(r, w) {
@@ -26,7 +28,7 @@ export function poster(r, w) {
   g.fillStyle = '#fffdf6'; g.beginPath(); g.roundRect(40, 968, 820, 192, 34); g.fill();
   word(String(r.score), 80, 1072, 92, 'Rubik, sans-serif', '#17323a', 0, 'left', 900);
   word(r.mode === 'daily' ? (r.lit.every(Boolean) ? L(`六面全亮 · ${mmss(r.time)}`, `All six lit · ${mmss(r.time)}`) : L(`点亮 ${r.lit.filter(Boolean).length} / 6 面`, `${r.lit.filter(Boolean).length} / 6 faces`)) : L(`爬到第 ${r.floor} 层`, `Reached floor ${r.floor}`), 82, 1124, 34, '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", Rubik, sans-serif', '#17323a', 0, 'left', 600);
-  NET.forEach((row, y) => row.forEach((f, x) => { if (f === null) return; g.fillStyle = r.lit[f] ? HUES[f].css : '#dfe5e1'; g.beginPath(); g.roundRect(612 + x * 52, 992 + y * 52, 46, 46, 10); g.fill(); }));
+  const net = tiles(r), s = net.length > 3 ? 39 : 52; net.forEach((row, y) => row.forEach((f, x) => { if (f === null) return; g.fillStyle = r.lit[f] ? HUES[r.hue[f]].css : '#dfe5e1'; g.beginPath(); g.roundRect(820 - net[0].length * s + x * s, 992 + (3 - Math.min(3, net.length)) * 26 + y * s, s - 6, s - 6, 10); g.fill(); }));
   return c.toDataURL('image/jpeg', 0.9);
 }
 export { mmss };

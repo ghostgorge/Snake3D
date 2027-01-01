@@ -1,6 +1,7 @@
 // 一局游戏的全部规则。不碰渲染、不碰声音、不碰 DOM，只往 events 里写"发生了什么"。
 // 同一个种子 + 同一串输入 = 同一局，这让每日挑战公平，也让 AI 能拿来做平衡测试。
-import { makeCube, cross, opp, rollDir, diveDir, faceU, faceV, spinDir } from './topo.js';
+import { makeCube, cross, opp, carry, spinDir } from './topo.js';
+import { makeSolid } from './solids.js';
 import { RUNES } from './worlds.js';
 
 export function rng(seed) {
@@ -22,13 +23,14 @@ export const LATE = 0.5;        // 进格后这么久以内按转向，当格就
 export const GRACE = 0.13;      // 撞上之前的"最后一口气"（秒）
 export const DIVE_COST = 3;
 export const COMBO_TIME = 6.5;
-export const LAVA = { period: 6.4, warn: 1.4, hot: 1.5 };
-export const CRUMBLE = { crack: 0.45, back: 5.5 };
-export const BOLT = { every: 2.7, warn: 1.4 };                                   // 落雷：间隔、预警
-export const DARK = { period: 14, dim: 6.5, black: 7.5, dawn: 12, day: 13 };     // 雷雨的明暗：一轮 14 秒，黑 4.5 秒
-export const TIDE = { period: 19, rise: 8, full: 11, fall: 15.5, high: 0.36, air: 5 };
-export const TWIST = { every: 7.5, warn: 1.3, turn: 0.5 };
-export const SPORE = { every: 5, cap: 30, grow: 4 };
+// 写成 [起点, 终点] 的参数会随着点亮的面数从前者变到后者：每点亮一面，机关就更凶一点
+export const LAVA = { period: 6.4, warn: 1.4, hot: 1.5, linger: 1.3 };           // linger：后期喷发会多拖这么久
+export const CRUMBLE = { crack: 0.45, back: [14, 24] };                          // 塌掉的地砖隔多久长回来
+export const BOLT = { every: [2.5, 1.2], warn: 1.3 };                            // 落雷：间隔、预警
+export const DARK = { period: 14, dim: 5, black: 6, dawn: 12, day: 13 };         // 雷雨的明暗：一轮 14 秒，黑 6 秒
+export const TIDE = { period: 16.5, rise: 5, full: 8.5, fall: 13.5, half: 0.4, air: 4.5 };
+export const TWIST = { every: [2.4, 0.6], warn: 1, turn: 0.45 };
+export const SPORE = { every: [4.5, 2], cap: 36, grow: 4 };
 export const MAX_LIVES = 3, SAFE = 2.6;                                          // 掉一条命之后的无敌时间
 
 const ramp = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
@@ -73,7 +75,7 @@ export class Sim {
     this.world = world;
     this.mode = mode;
     this.zen = mode === 'zen';
-    this.cube = makeCube(world.N);
+    this.cube = world.shape ? makeSolid(world.shape) : makeCube(world.N);
     this.rand = rng(seed);
     this.seed = seed;
     this.events = [];
@@ -97,50 +99,42 @@ export class Sim {
     this.solid = new Uint8Array(n);
     this.ice = new Uint8Array(n);
     this.lava = new Int8Array(n).fill(-1);
-    this.crack = new Float32Array(n);          // >0 表示塌陷倒计时
+    this.crack = new Float32Array(n);          // >0 表示塌陷倒计时，crackT 是这一格总共要塌多久
+    this.crackT = new Float32Array(n);
     this.occ = new Uint8Array(n);              // 位：1 自己 2 影蛇 4 甲虫
     this.belt = new Int8Array(n).fill(-1);     // 传送带的方向（世界轴向）
-    this.bugs = []; this.bugT = 0; this.bugId = 0;
+    this.bugs = []; this.bugT = 0; this.bugId = 0; this.bugMax = world.bugs || 0; this.rage = 0; this._heat = 0;
     this.bolts = []; this.boltT = 3.2;
-    this.twist = null; this.twistT = 5;
-    this.sporeT = SPORE.every;
+    this.twist = null; this.twistT = 3.5;
+    this.sporeT = SPORE.every[0];
+    this.sea = this._sea(0);
     this.hearts = mode === 'climb' ? 1 : 0;    // 每层最多掉落一颗生命
     this.items = new Map();                    // cell -> item
-    this.faces = Array.from({ length: 6 }, () => ({ count: 0, need: world.need, lit: false }));
+    this.F = this.cube.F;
+    this.faces = Array.from({ length: this.F }, () => ({ count: 0, need: world.need, lit: false }));
     this.itemId = 0;
     this.runeT = 7;
     this.lastEat = -1;
 
-    // 出生在正面（+Z）中间偏下，朝屏幕上方
-    this.up = 1;
-    const N = world.N, mid = Math.floor(N / 2);
-    const start = this._cellOn(2, mid, 1);
-    this.body = new Body(this.cube, start, 1, 4);
+    const go = this.cube.start;
+    this.up = go.up;
+    this.body = new Body(this.cube, go.cell, go.dir, 4);
     this._mark();
     this._terrain();
     // 每个面自己的刷新顺序：和玩家先去哪个面无关，每日挑战人人一样
-    this.order = Array.from({ length: 6 }, (_, f) => {
-      const r = rng((seed ^ Math.imul(f + 1, 0x9e3779b1)) >>> 0);
-      const cells = [];
-      for (let c = f * N * N; c < (f + 1) * N * N; c++) cells.push(c);
-      return { cells: shuffle(cells, r), at: 0 };
-    });
-    for (let f = 0; f < 6; f++) this._spawnFruit(f);
+    this.order = this.cube.cells.map((l, f) => ({ cells: shuffle(l.slice(), rng((seed ^ Math.imul(f + 1, 0x9e3779b1)) >>> 0)), at: 0 }));
+    for (let f = 0; f < this.F; f++) this._spawnFruit(f);
     this.rival = null;
-    if (!this.zen) for (let f = 0; f < 6; f++) for (let k = 0; k < (world.spores || 0); k++) this._spawnSpore(f);
+    if (!this.zen) for (let k = 0; k < (world.spores || 0) * 6; k++) this._spawnSpore(k % this.F);
     if (!this.zen) for (let k = 0; k < (world.bugs || 0); k++) this._spawnBug();
     this.rivalT = world.rival && !this.zen ? 2.5 : Infinity;
     this.events.length = 0;
   }
 
-  _cellOn(f, u, v) {
-    // 正面 +Z：U = +X, V = +Y
-    return f * this.world.N * this.world.N + v * this.world.N + u;
-  }
-
   // ---------------------------------------------------------------- 方向
   get face() { return this.cube.face[this.body.head.cell]; }
-  get right() { return cross(this.up, this.face); }
+  get nrm() { return this.cube.nrm(this.body.head.cell); }
+  get right() { return cross(this.up, this.nrm); }
   /** 屏幕方向 0上 1右 2下 3左 → 世界轴向 */
   world4(s) { return s === 0 ? this.up : s === 1 ? this.right : s === 2 ? opp(this.up) : opp(this.right); }
 
@@ -157,50 +151,64 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- 地形
+  /** 点亮了几分之几的面：0 刚开局，接近 1 快通关。机关的凶猛程度都看它 */
+  get heat() { return this.faces.filter((f) => f.lit).length / this.F; }
+  _by([a, b]) { return a + (b - a) * Math.min(1, this.heat * 1.2); }
+
+  _anyOn(f) { const l = this.cube.cells[f]; return l[Math.floor(this.rand() * l.length)]; }
+  /** 周围一圈（含斜角）都没有石头：石头两两隔开，保证没有死胡同 */
+  _roomy(c) {
+    const { nbr } = this.cube;
+    for (let d = 0; d < 6; d++) {
+      const m = nbr[c * 6 + d]; if (m < 0) continue; if (this.solid[m]) return false;
+      for (let e = 0; e < 6; e++) { const k = nbr[m * 6 + e]; if (k >= 0 && k !== c && this.solid[k]) return false; }
+    }
+    return true;
+  }
+  _blob(f, size, ok) {
+    const { cube, rand } = this;
+    for (let tries = 0; tries < 60; tries++) {
+      const c = this._anyOn(f); if (!ok(c)) continue;
+      const cells = [c];
+      for (let g = 0; cells.length < size && g < 60; g++) {
+        const m = cube.nbr[cells[Math.floor(rand() * cells.length)] * 6 + Math.floor(rand() * 6)];
+        if (m >= 0 && cube.face[m] === f && ok(m) && !cells.includes(m)) cells.push(m);
+      }
+      return cells;
+    }
+    return [];
+  }
+  /** 按"每六分之一个表面几个"铺设，面多的形状也不会更挤 */
+  _each(n, put) { for (let k = 0; k < (n || 0) * 6; k++) put(k % this.F); }
   _terrain() {
-    const { cube, world, rand } = this, N = world.N;
-    const near = cube.dist(this.body.head.cell, null, 6);
+    const { cube, world, rand } = this, near = cube.dist(this.body.head.cell, null, 6);
     const free = (c) => near[c] < 0 && !this.solid[c] && !this.ice[c] && this.lava[c] < 0;
-    const inFace = (f) => f * N * N + Math.floor(rand() * N * N);
-    const openAround = (c) => {
-      for (let d = 0; d < 6; d++) {
-        const m = cube.nbr[c * 6 + d];
-        if (m < 0) continue;
-        if (this.solid[m]) return false;
-        for (let e = 0; e < 6; e++) { const k = cube.nbr[m * 6 + e]; if (k >= 0 && k !== c && this.solid[k]) return false; }
+    if (!this.zen) this._each(world.rocks, (f) => { for (let t = 0; t < 60; t++) { const c = this._anyOn(f); if (free(c) && this._roomy(c)) { this.solid[c] = 1; return; } } });
+    this._each(world.ice, (f) => { for (const c of this._blob(f, 6, free)) this.ice[c] = 1; });
+    if (this.zen) return;
+    this._each(world.lava, (f) => { const phase = Math.floor(rand() * 64); for (const c of this._blob(f, 5, free)) this.lava[c] = phase; });
+    // 传送带：三格一条的直线。两头都留两格空地，这样反转方向之后也不会把人直接送到石头上
+    this._each(world.belts, (f) => {
+      for (let t = 0; t < 80; t++) {
+        let c = this._anyOn(f), d = cube.tangents(c)[Math.floor(rand() * 4)]; const run = [];
+        for (let i = 0; i < 7; i++) { run.push([c, d]); const m = cube.next(c, d); d = cube.turn(c, d); c = m; }
+        const on = run.slice(2, 5);
+        if (on.some(([x]) => cube.face[x] !== f || !free(x) || this.belt[x] >= 0) || run.some(([x]) => this.solid[x] || this.belt[x] >= 0)) continue;
+        for (const [x, dir] of on) this.belt[x] = dir; return;
       }
-      return true;
-    };
-    if (!this.zen) for (let f = 0; f < 6; f++) for (let k = 0, tries = 0; k < (world.rocks || 0) && tries < 200; tries++) {
-      const c = inFace(f);
-      if (free(c) && openAround(c)) { this.solid[c] = 1; k++; }      // 石头两两隔开，保证没有死胡同
-    }
-    const blob = (f, size, ok) => {
-      for (let tries = 0; tries < 60; tries++) {
-        const c = inFace(f);
-        if (!ok(c)) continue;
-        const cells = [c], u = faceU(f);
-        for (let g = 0; cells.length < size && g < 40; g++) {
-          const m = cube.nbr[cells[Math.floor(rand() * cells.length)] * 6 + (u + Math.floor(rand() * 6)) % 6];
-          if (m >= 0 && cube.face[m] === f && ok(m) && !cells.includes(m)) cells.push(m);
-        }
-        return cells;
-      }
-      return [];
-    };
-    for (let f = 0; f < 6; f++) for (let k = 0; k < (world.ice || 0); k++) for (const c of blob(f, 6, free)) this.ice[c] = 1;
-    if (!this.zen) for (let f = 0; f < 6; f++) for (let k = 0; k < (world.lava || 0); k++) {
-      const phase = Math.floor(rand() * 64);
-      for (const c of blob(f, 5, free)) this.lava[c] = phase;
-    }
-    // 传送带：三格一条的直线，出口前方两格不能是石头，免得把人直接送进墙里
-    if (!this.zen) for (let f = 0; f < 6; f++) for (let k = 0, tries = 0; k < (world.belts || 0) && tries < 200; tries++) {
-      const d = [faceU(f), faceV(f), opp(faceU(f)), opp(faceV(f))][Math.floor(rand() * 4)], run = [inFace(f)];
-      for (let i = 0; i < 4; i++) run.push(cube.next(run[i], d));
-      const on = run.slice(0, 3);
-      if (on.some((c) => cube.face[c] !== f || !free(c) || this.belt[c] >= 0) || run.some((c) => this.solid[c] || this.belt[c] >= 0)) continue;
-      for (const c of on) this.belt[c] = d; k++;
-    }
+    });
+  }
+  /** 每点亮六分之一的面，机关升一级：冒出新石头、冰面和岩浆蔓延、甲虫增员、传送带反转 */
+  _escalate() {
+    const { cube, rand } = this, more = this.world.more || {}, near = cube.dist(this.body.head.cell, null, 7), dark = this.faces.map((x, f) => f).filter((f) => !this.faces[f].lit);
+    const free = (c) => near[c] < 0 && !this.solid[c] && !this.ice[c] && this.lava[c] < 0 && !this.occ[c] && !this.items.has(c) && !this.crack[c] && this.belt[c] < 0;
+    const any = () => dark[Math.floor(rand() * dark.length)], grow = (kind, cells) => { if (cells.length) this.events.push({ type: 'rise', kind, cells }); };
+    for (let k = 0; k < (more.rocks || 0); k++) for (let t = 0; t < 60; t++) { const c = this._anyOn(any()); if (free(c) && this._roomy(c)) { this.solid[c] = 1; grow('rock', [c]); break; } }
+    for (let k = 0; k < (more.ice || 0); k++) { const l = this._blob(any(), 6, free); for (const c of l) this.ice[c] = 1; grow('ice', l); }
+    for (let k = 0; k < (more.lava || 0); k++) { const l = this._blob(any(), 5, free), phase = (Math.floor(64 - (this.time % LAVA.period) / LAVA.period * 64) + 20) % 64; for (const c of l) this.lava[c] = phase; grow('lava', l); }
+    for (let k = 0; k < (more.spores || 0); k++) this._spawnSpore(any());
+    if (more.bugs) { this.bugMax = Math.min(16, this.bugMax + more.bugs); this.bugT = Math.min(this.bugT, 0.5); }
+    if (this.world.belts) { for (let c = 0; c < cube.count; c++) if (this.belt[c] >= 0) this.belt[c] = opp(this.belt[c]); this.events.push({ type: 'flip' }); }
   }
 
   /** 0 平静 1 预警 2 喷发 */
@@ -208,7 +216,7 @@ export class Sim {
     const p = this.lava[c];
     if (p < 0) return 0;
     const t = (this.time + (p / 64) * LAVA.period) % LAVA.period;
-    return t > LAVA.period - LAVA.hot ? 2 : t > LAVA.period - LAVA.hot - LAVA.warn ? 1 : 0;
+    return t > LAVA.period - LAVA.hot || t < LAVA.linger * this._heat ? 2 : t > LAVA.period - LAVA.hot - LAVA.warn ? 1 : 0;
   }
   lavaPhase(c) {
     const t = (this.time + (this.lava[c] / 64) * LAVA.period) % LAVA.period;
@@ -220,15 +228,23 @@ export class Sim {
     const t = this.time % DARK.period;
     return 1 - ramp((t - DARK.dim) / (DARK.black - DARK.dim)) + ramp((t - DARK.dawn) / (DARK.day - DARK.dawn));
   }
+  /** 第 i 次涨潮：哪一面朝上露出水面，是小潮（淹一小半）还是大潮（淹掉五个面）。立方体上方向每次都变 */
+  _sea(i) {
+    const r = rng((this.seed ^ Math.imul(i + 3, 0x85ebca6b)) >>> 0), dry = this.cube.slab && i > 0 ? Math.floor(r() * 6) : 1;
+    return { i, dry, big: i > 0 };
+  }
   /** 水位 0..1，以及某格是否被淹 */
   tideAt(time = this.time) {
     if (!this.world.tide || this.zen) return 0;
     const t = time % TIDE.period;
     return ramp((t - TIDE.rise) / (TIDE.full - TIDE.rise)) - ramp((t - TIDE.fall) / (TIDE.period - TIDE.fall));
   }
-  waterY(k = this.tideAt()) { const N = this.world.N; return -N / 2 - 0.6 + k * (TIDE.high * N + 0.6); }
-  under(c, y = this.waterY()) { return this.cube.pos[c * 3 + 1] < y; }
-  isHole(c) { return this.crack[c] > 0 && this.crack[c] < CRUMBLE.back - CRUMBLE.crack; }
+  waterY(k = this.tideAt()) {
+    const H = this.cube.half[this.sea.dry % 3], top = !this.cube.slab ? H * Math.min(0.1, -0.64 + this.sea.i * 0.3) : this.sea.big ? H - 0.25 : H * (2 * TIDE.half - 1);      // 塔上一次比一次涨得高
+    return -H - 0.6 + k * (top + H + 0.6);
+  }
+  under(c, y = this.waterY()) { const a = this.sea.dry; return this.cube.pos[c * 3 + a % 3] * (a < 3 ? 1 : -1) < y; }
+  isHole(c) { return this.crack[c] > 0 && this.crack[c] < this.crackT[c] - CRUMBLE.crack; }
 
   _mark() {
     this.occ.fill(0);
@@ -277,17 +293,17 @@ export class Sim {
   _spawnGold() {
     const here = this.face;
     const c = this._randomFree((x) => this.cube.face[x] !== here && this.faces[this.cube.face[x]].lit)
-    const cell = c >= 0 ? c : this._randomFree((x) => this.cube.face[x] === opp(here));
+    const back = this.cube.face[this.cube.anti[this.body.head.cell]], cell = c >= 0 ? c : this._randomFree((x) => this.cube.face[x] === back);
     if (cell >= 0) this._put(cell, { kind: 'gold', ttl: 11, max: 11 });
   }
   _spawnRune() {
     const near = this.cube.dist(this.body.head.cell, (c) => this.solid[c], 13);
     const c = this._randomFree((x) => near[x] > 4);
     if (c < 0) return;
-    const pool = ['ghost', 'slow', 'magnet', 'double', 'star', 'star'], len = this.body.len;
-    if (len > 12) pool.push('trim', 'trim');
-    if (len > 24) pool.push('trim', 'trim', 'trim');       // 越长越容易掉减短
-    if (this.hearts > 0 && this.lives < MAX_LIVES) pool.push('heart', 'heart');
+    const pool = ['ghost', 'slow', 'magnet', 'double', 'star'], len = this.body.len;
+    if (len > 16) pool.push('trim');
+    if (len > 28) pool.push('trim', 'trim');               // 越长越容易掉减短
+    if (this.hearts > 0 && this.lives < MAX_LIVES) pool.push('heart');
     this._put(c, { kind: 'rune', rune: pool[Math.floor(this.rand() * pool.length)], ttl: 14, max: 14 });
   }
 
@@ -303,14 +319,13 @@ export class Sim {
 
   // ---------------------------------------------------------------- 主循环
   get speed() {
-    const lit = this.faces.filter((f) => f.lit).length;
-    return this.world.speed * (1 + lit * 0.03) * (this.effects.slow ? 0.62 : 1) * (this.zen ? 0.85 : 1) * (this.belt[this.body.head.cell] >= 0 ? 1.3 : 1);
+    return this.world.speed * (1 + this._heat * 0.3) * (this.effects.slow ? 0.62 : 1) * (this.zen ? 0.85 : 1) * (this.belt[this.body.head.cell] >= 0 ? 1.3 : 1);
   }
   get mult() { return Math.min(9, Math.max(1, this.combo)) * (this.effects.double ? 2 : 1); }
 
   tick(dt) {
     if (this.over) return;
-    this.time += dt;
+    this.time += dt; this._heat = this.heat;
     if (this.combo && (this.comboT -= dt) <= 0) { this.combo = 0; this.events.push({ type: 'combo0' }); }
     if (this.wantDive > 0) this.wantDive -= dt;
     for (const k in this.effects) if ((this.effects[k] -= dt) <= 0) {
@@ -331,8 +346,8 @@ export class Sim {
     if ((this.rivalT -= dt) <= 0) this._spawnRival();
     if (this.rival) this._tickRival(dt);
     if (!this.zen) {
-      if (this.world.bugs) this._tickBugs(dt);
-      if (this.world.spores && (this.sporeT -= dt) <= 0) { this.sporeT = SPORE.every; this._spawnSpore(); }
+      if (this.bugMax) this._tickBugs(dt);
+      if (this.world.spores && (this.sporeT -= dt) <= 0) { this.sporeT = this._by(SPORE.every); this._spawnSpore(); }
       if (this.world.twist) this._tickTwist(dt);
       if (this.world.tide) this._tickTide(dt);
       if (this.world.storm) this._tickStorm(dt);
@@ -358,7 +373,8 @@ export class Sim {
     }
     if (this.grace < GRACE) this.grace = GRACE;
     const nf = this.cube.face[c], of = this.face, dir = this.cube.turn(h.cell, h.dout);
-    if (nf !== of) { this.up = rollDir(this.up, of, h.dout); this.events.push({ type: 'edge', from: of, to: nf }); }
+    this.up = carry(this.up, this.nrm, h.dout, this.cube.nrm(c), dir);
+    if (nf !== of) this.events.push({ type: 'edge', from: of, to: nf });
     this._enter(c, dir, false);
   }
 
@@ -376,7 +392,7 @@ export class Sim {
     }
     this._mark();
     if (this.world.crumble && !this.zen && leaving >= 0 && !this.occ[leaving] && !this.items.has(leaving)) {
-      this.crack[leaving] = CRUMBLE.back; this.events.push({ type: 'crack', cell: leaving });
+      this.crack[leaving] = this.crackT[leaving] = this._by(CRUMBLE.back); this.events.push({ type: 'crack', cell: leaving });
     }
     this.events.push({ type: 'step', cell: c });
     if (this.effects.magnet) this._pull(c);
@@ -419,12 +435,11 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- 穿心
-  /** 穿过立方体中心，从正对面钻出来。落点被占时找最近的、前方有路的格子。 */
+  /** 穿过中心，从正对面钻出来。落点被占时找最近的、前方有路的格子。出来以后在屏幕上还是朝原来的方向走 */
   diveTarget() {
-    const h = this.body.head, n = this.face;
-    const dir = diveDir(h.dout, n, h.dout);
+    const h = this.body.head, v = this.cube.vec(h.cell, h.dout), back = [-v[0], -v[1], -v[2]], aim = (c) => this.cube.near(c, back);
     const clear = (c) => {
-      let p = c, d = dir;
+      let p = c, d = aim(c);
       for (let i = 0; i < 4; i++) {
         if (this.danger(p) || this.lavaState(p) || this.belt[p] >= 0 || this.marked(p)) return false;
         const q = this.cube.next(p, d); d = this.cube.turn(p, d); p = q;
@@ -432,18 +447,18 @@ export class Sim {
       return true;
     };
     const a = this.cube.anti[h.cell], face = this.cube.face[a];
-    if (clear(a)) return { cell: a, dir };
+    if (clear(a)) return { cell: a, dir: aim(a) };
     const ds = this.cube.dist(a, null, 4);
     let best = -1;
     for (let c = 0; c < ds.length; c++) if (ds[c] > 0 && this.cube.face[c] === face && clear(c) && (best < 0 || ds[c] < ds[best])) best = c;
-    return best < 0 ? null : { cell: best, dir };
+    return best < 0 ? null : { cell: best, dir: aim(best) };
   }
   _dive() {
     const tgt = this.diveTarget();
     this.wantDive = 0;
     if (!tgt) { this.events.push({ type: 'nodive' }); return false; }
-    const n = this.face, h = this.body.head, from = h.cell;
-    this.up = diveDir(this.up, n, h.dout);
+    const h = this.body.head, from = h.cell;
+    this.up = carry(this.up, this.nrm, h.dout, this.cube.nrm(tgt.cell), tgt.dir);
     this.energy = 0;
     this.stats.dives++;
     this.grace = GRACE;
@@ -502,11 +517,14 @@ export class Sim {
     else {
       f.lit = true;
       const lit = this.faces.filter((x) => x.lit).length;
-      const bonus = 100 * lit;
+      const bonus = Math.round(600 * lit / this.F / 10) * 10;
       this.score += bonus; this.comboT = COMBO_TIME + 1.5;
       this.events.push({ type: 'light', face: it.face, cell: c, lit, bonus });
-      if (lit === 6) this._win(c);
-      else this._spawnGold();
+      if (lit === this.F) this._win(c);
+      else {
+        this._spawnGold(); const step = Math.floor(lit * 6 / this.F);
+        if (!this.zen && step > this.rage) { this.rage = step; this._escalate(); }
+      }
     }
   }
   _shorten(n) {
@@ -524,7 +542,7 @@ export class Sim {
   _win(cell) {
     this.over = 'win';
     const shed = this.body.len * 10;
-    const speedy = Math.max(0, Math.round((150 - this.time) * 5));
+    const speedy = Math.max(0, Math.round((90 + this.F * 10 - this.time) * 5));
     this.score += shed + speedy;
     this.events.push({ type: 'win', cell, shed, speedy, len: this.body.len, time: this.time });
   }
@@ -545,11 +563,9 @@ export class Sim {
   _spawnRival() {
     this.rivalT = Infinity;
     const ds = this.cube.dist(this.body.head.cell, null);
-    const c = this._randomFree((x) => ds[x] > this.world.N * 1.4);
+    const c = this._randomFree((x) => ds[x] > this.cube.N * 1.3);
     if (c < 0) { this.rivalT = 2; return; }
-    const f = this.cube.face[c];
-    for (let d = 0; d < 6; d++) {
-      if (d === f || d === opp(f)) continue;
+    for (const d of this.cube.tangents(c)) {
       const b = new Body(this.cube, c, d, 6);
       if (b.cells.some((e) => this.solid[e.cell] || this.occ[e.cell])) continue;
       this.rival = b; this._mark();
@@ -560,7 +576,7 @@ export class Sim {
   }
   _tickRival(dt) {
     const r = this.rival;
-    r.t += dt * this.world.speed * 0.78;
+    r.t += dt * this.world.speed * (0.8 + 0.16 * this._heat);
     if (r.t < 1) return;
     r.t -= 1;
     const h = r.head;
@@ -578,7 +594,7 @@ export class Sim {
     if (it) {
       this.items.delete(next);
       this.events.push({ type: 'steal', item: it });
-      if (r.len < 16) r.pending += 2;
+      if (r.len < 26) r.pending += 2;
       if (it.kind === 'fruit') this._spawnFruit(it.face);
     }
     // 玩家正前方两格留给玩家：影蛇不会突然插到脸前
@@ -604,7 +620,7 @@ export class Sim {
   }
   _rivalDies() {
     const r = this.rival, cells = r.cells.slice(0, r.len).map((e) => e.cell);
-    this.rival = null; this._mark(); this.rivalT = 9;
+    this.rival = null; this._mark(); this.rivalT = this._by([9, 5]);
     const pts = 150 * (this.effects.double ? 2 : 1);
     this.score += pts; this.energy = DIVE_COST; this.stats.rival++;
     this.events.push({ type: 'rivaldie', cells, pts });
@@ -616,17 +632,17 @@ export class Sim {
     const near = this.cube.dist(this.body.head.cell, null, 7), others = this.bugs.length ? this.cube.dist(this.bugs.map((g) => g.cell), null, 3) : null;
     const c = this._randomFree((x) => near[x] < 0 && !(others?.[x] >= 0));
     if (c < 0) return;
-    const f = this.cube.face[c], dir = [faceU(f), faceV(f), opp(faceU(f)), opp(faceV(f))][Math.floor(this.rand() * 4)];
+    const dir = this.cube.tangents(c)[Math.floor(this.rand() * 4)];
     const g = { id: this.bugId++, cell: c, from: c, dir, was: dir, t: this.rand(), stuck: 0 };
     this.bugs.push(g); this._mark(); this.events.push({ type: 'bug', cell: c });
   }
   _tickBugs(dt) {
-    if (this.bugs.length < this.world.bugs && (this.bugT -= dt) <= 0) { this.bugT = 7; this._spawnBug(); }
+    if (this.bugs.length < this.bugMax && (this.bugT -= dt) <= 0) { this.bugT = this.rage ? 2.5 : 6; this._spawnBug(); }
     let near = null;
     for (const g of [...this.bugs]) {
-      if ((g.t += dt * this.world.speed * 0.36) < 1) continue;
+      if ((g.t += dt * this.world.speed * (0.38 + 0.3 * this._heat)) < 1) continue;
       g.t -= 1; near ||= this.cube.dist(this.body.head.cell, null, 2);
-      const f = this.cube.face[g.cell], all = [g.dir, cross(f, g.dir), opp(cross(f, g.dir)), opp(g.dir)], open = all.filter((d) => this._bugOk(this.cube.next(g.cell, d)));
+      const f = this.cube.nrm(g.cell), all = [g.dir, cross(f, g.dir), opp(cross(f, g.dir)), opp(g.dir)], open = all.filter((d) => this._bugOk(this.cube.next(g.cell, d)));
       if (!open.length) { g.from = g.cell; g.was = g.dir; if (++g.stuck >= 2) this._bugDies(g, false, true); continue; }
       g.stuck = 0;
       const go = open.filter((d) => near[this.cube.next(g.cell, d)] < 0);          // 离玩家的头两步之内不主动凑近，撞上它总是玩家自己走过去的
@@ -647,7 +663,7 @@ export class Sim {
   marked(c) { return this.bolts.some((b) => b.cells.includes(c)); }
   _tickStorm(dt) {
     if ((this.boltT -= dt) <= 0) {
-      this.boltT = BOLT.every * (0.85 + this.rand() * 0.5);
+      this.boltT = this._by(BOLT.every) * (0.85 + this.rand() * 0.5);
       const near = this.cube.dist(this.body.head.cell, null, 8), chase = this.rand() < 0.7;
       const c = this._randomFree((x) => (chase ? near[x] >= 3 : near[x] < 0));
       if (c >= 0) { const cells = [c]; for (let d = 0; d < 6; d++) { const m = this.cube.nbr[c * 6 + d]; if (m >= 0) cells.push(m); } const b = { cell: c, cells, t: BOLT.warn }; this.bolts.push(b); this.events.push({ type: 'mark', cell: c, bolt: b }); }
@@ -665,31 +681,38 @@ export class Sim {
 
   // ---------------------------------------------------------------- 潮汐：头在水下就开始憋气
   _tickTide(dt) {
-    const k = this.tideAt(), up = this.time % TIDE.period;
-    if (up >= TIDE.rise - 1.2 && up - dt < TIDE.rise - 1.2) this.events.push({ type: 'tide' });
+    const up = this.time % TIDE.period, lead = this.sea.big ? 3 : 1.5, i = Math.floor(this.time / TIDE.period); if (i !== this.sea.i) this.sea = this._sea(i);
+    const k = this.tideAt(); if (up >= TIDE.rise - lead && up - dt < TIDE.rise - lead) this.events.push({ type: 'tide', sea: this.sea });
     this.wet = k > 0 && this.under(this.body.head.cell);
     if (!this.wet) { this.air = Math.min(TIDE.air, this.air + dt * 6); return; }
     if (!this.effects.star && (this.air -= dt) <= 0) { this.air = TIDE.air; this._die('drown'); }
   }
-  /** 这一格现在或涨满之后会不会被淹 */
-  floods(c) { return !!this.world.tide && !this.zen && this.time % TIDE.period > TIDE.rise - 1.5 && this.time % TIDE.period < TIDE.fall + 1.5 && this.under(c, this.waterY(1)); }
+  /** 大潮里唯一露在水面上的面；小潮没有，返回 -1 */
+  get isle() { return !this.sea.big ? -1 : this.cube.slab ? this.sea.dry : this.F - 1; }
+  /** 水正在涨或还没退：从预警到退干净 */
+  get tidal() { const t = this.time % TIDE.period; return !!this.world.tide && !this.zen && t > TIDE.rise - (this.sea.big ? 3 : 1.5) && t < TIDE.fall + 1.5; }
+  /** 这一格涨满之后会不会被淹 */
+  floods(c) { return this.tidal && this.under(c, this.waterY(1)); }
 
   // ---------------------------------------------------------------- 魔方：整层转 90°
   _tickTwist(dt) {
     const w = this.twist;
     if (w) {
       if ((w.t -= dt) > 0) return;
-      this.twist = null; this.twistT = TWIST.every;
+      this.twist = null; this.twistT = this._by(TWIST.every);
       if (this._slabFree(w.map, 2)) this._turnSlab(w); else this.events.push({ type: 'jam', twist: w });
       return;
     }
     if ((this.twistT -= dt) > 0) return;
-    this.twistT = 1.5; const N = this.world.N;
-    for (let i = 0; i < 24; i++) {
-      const axis = Math.floor(this.rand() * 3), layer = Math.floor(this.rand() * N), sign = this.rand() < 0.5 ? 1 : -1, map = this.cube.slab(axis, layer, sign);
-      if (!this._slabFree(map, 4)) continue;
-      this.twist = { axis, layer, sign, map, t: TWIST.warn }; this.events.push({ type: 'twistwarn', twist: this.twist }); return;
-    }
+    this.twistT = 0.6; const N = this.world.N;
+    // 每一层都试一遍，优先转带着果实的层，让人眼睁睁看着目标换地方
+    const free = shuffle(Array.from({ length: 3 * N }, (_, i) => ({ axis: i % 3, layer: Math.floor(i / 3) })), this.rand).map((k) => ({ ...k, map: this.cube.slab(k.axis, k.layer, 1) })).filter((k) => this._slabFree(k.map, 3));
+    if (!free.length) return;
+    const fruit = (k) => { let n = 0; for (const c of k.map.keys()) n += this.items.get(c)?.kind === 'fruit'; return n; }, [one, ...rest] = free.sort((a, b) => fruit(b) - fruit(a));
+    // 点亮两面之后，同一个方向上还有空层就两层一起转
+    const two = this._heat > 0.3 && rest.find((k) => k.axis === one.axis), sign = this.rand() < 0.5 ? 1 : -1, map = new Map();
+    for (const k of two ? [one, two] : [one]) for (const [c, to] of this.cube.slab(k.axis, k.layer, sign)) map.set(c, to);
+    this.twist = { axis: one.axis, layer: one.layer, layers: two ? 2 : 1, sign, map, t: TWIST.warn }; this.events.push({ type: 'twistwarn', twist: this.twist });
   }
   /** 有蛇压着、或离头太近的层不能转 */
   _slabFree(map, gap) {
@@ -698,7 +721,7 @@ export class Sim {
     return !this.body.cells.some((e) => map.has(e.cell)) && !this.rival?.cells.some((e) => map.has(e.cell));
   }
   _turnSlab({ axis, sign, map, layer }) {
-    for (const k of ['solid', 'ice', 'lava', 'crack', 'belt']) { const a = this[k], old = a.slice(); for (const [c, to] of map) a[to] = k === 'belt' && old[c] >= 0 ? spinDir(old[c], axis, sign) : old[c]; }
+    for (const k of ['solid', 'ice', 'lava', 'crack', 'crackT', 'belt']) { const a = this[k], old = a.slice(); for (const [c, to] of map) a[to] = k === 'belt' && old[c] >= 0 ? spinDir(old[c], axis, sign) : old[c]; }
     const moved = [...this.items.values()].filter((it) => map.has(it.cell));
     for (const it of moved) this.items.delete(it.cell);
     for (const it of moved) { it.cell = map.get(it.cell); this.items.set(it.cell, it); }

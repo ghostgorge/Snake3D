@@ -175,7 +175,7 @@ export const SKINS = [
     } },
   { id: 'melon', zh: '瓜瓜', en: 'Melon', head: 0x5ec45a, line: 0x0b3a20, hat: 'curl', need: { stat: 'len', n: 60, zh: '单局长度达到 60', en: 'Reach length 60 in one run' },
     draw(g) { fill(g, '#6fce62'); g.fillStyle = '#17713a'; for (let i = 0; i < 8; i++) { g.beginPath(); const x = i * 64 + 18; g.moveTo(x, 0); for (let y = 0; y <= H; y += 16) g.lineTo(x + (y / 16 % 2 ? 13 : 0), y); for (let y = H; y >= 0; y -= 16) g.lineTo(x + 26 + (y / 16 % 2 ? 13 : 0), y); g.fill(); } } },
-  { id: 'magma', zh: '熔岩', en: 'Magma', head: 0x33262b, line: 0xff7a26, hat: 'horn', glow: true, need: { stat: 'world', n: 6, zh: '抵达第六层「熔炉」', en: 'Reach floor 6' },
+  { id: 'magma', zh: '熔岩', en: 'Magma', head: 0x33262b, line: 0xff7a26, hat: 'horn', glow: true, need: { stat: 'world', n: 8, zh: '抵达第八层「熔炉」', en: 'Reach floor 8' },
     draw(g) { fill(g, '#33262b'); g.strokeStyle = '#ff8a2a'; g.lineWidth = 9; g.lineJoin = 'round'; for (let i = 0; i < 6; i++) { const x = i * 85; for (const o of [0, W, -W]) { g.beginPath(); g.moveTo(x + o, 0); g.lineTo(x + o + 30, 50); g.lineTo(x + o + 4, 96); g.lineTo(x + o + 40, 140); g.lineTo(x + o + 14, 196); g.lineTo(x + o + 36, 256); g.moveTo(x + o + 40, 140); g.lineTo(x + o + 85 + 4, 96); g.stroke(); } } } },
   { id: 'cube', zh: '魔方', en: 'Hexahue', head: 0x23272e, line: 0x111317, hat: 'cube', need: { stat: 'cubes', n: 6, zh: '累计点亮 6 个完整立方体', en: 'Complete 6 cubes' },
     draw(g) { fill(g, '#23272e'); const cs = HUES.map((h) => h.css); for (let i = 0; i < 12; i++) for (let j = 0; j < 6; j++) { g.fillStyle = cs[(i * 5 + j * 2 + (i * j) % 3) % 6]; g.beginPath(); g.roundRect(i * 42.67 + 3, j * 42.67 + 3, 36.6, 36.6, 8); g.fill(); } } },
