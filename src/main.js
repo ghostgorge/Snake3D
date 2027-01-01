@@ -33,7 +33,7 @@ function full(v) { if (!canFull()) return; setFull(v); save.full = v; persist();
 
 // ------------------------------------------------------------------ 流程
 function demo(i = Math.min(save.start, WORLDS.length - 1)) {
-  sim = new Sim({ world: { ...worldAt(i), need: 4, rival: 0 }, seed: (Math.random() * 1e9) | 0 });
+  sim = new Sim({ world: { ...worldAt(i), need: 4, rival: 0, tide: 0 }, seed: (Math.random() * 1e9) | 0 });
   stage.build(sim, skin(), { instant: true }); sim.events.length = 0; ui.theme(sim.world); audio.setWorld(sim.world); demoT = 0;
 }
 function home() { state = 'title'; stage.view = 'title'; scale = scaleTo = 1; stage.slow = 1; ui.intro(null); ui.screen('title'); demo(); audio.setDuck(0.75); }
@@ -42,14 +42,14 @@ function start(m) {
   mode = m; audio.start(); audio.setDuck(1); save.stats.games++; persist();
   run = { lit: 0, combo: 0, time: 0, len: 0, faces: 0, day: dayNumber() };
   floor = m === 'climb' ? save.start : 0; ui.close(); ui.screen('play'); ui.resetHud(0);
-  enter({ score: 0 }, state !== 'title');
+  enter({ score: 0, lives: m === 'climb' ? 1 : 0 });
 }
 /** 搭好第 floor 层并入场 */
-function enter({ score, energy, combo }) {
+function enter({ score, energy, combo, lives }) {
   const w = mode === 'daily' ? dailyWorld(run.day) : mode === 'zen' ? { ...worldAt((save.stats.games + floor) % WORLDS.length), index: 0 } : worldAt(floor);
   const seed = mode === 'daily' ? run.day * 104729 : (Math.random() * 2 ** 31) | 0;
-  sim = new Sim({ world: w, seed, mode, score, energy, combo });
-  stage.build(sim, skin()); sim.events.length = 0; ui.theme(w); ui.netKey = '';
+  sim = new Sim({ world: w, seed, mode, score, energy, combo, lives });
+  stage.build(sim, skin()); sim.events.length = 0; ui.theme(w); ui.netKey = ''; ui.hud(sim, 0);
   audio.setWorld(w); stage.view = 'play'; state = 'intro'; clock = 0; acc = 0; scale = scaleTo = 1; stage.hide = sim.body.len; hintT = 0;
   ui.intro(w, mode === 'daily' ? L(`今日立方 #${run.day}`, `Daily cube #${run.day}`) : mode === 'zen' ? L('禅：咬到自己只会断尾', 'Zen: biting yourself only trims your tail') : L(`第 ${floor + 1} 层`, `Floor ${floor + 1}`));
   if (mode === 'climb' && floor + 1 > save.stats.world) { save.stats.world = floor + 1; persist(); }
@@ -79,7 +79,7 @@ function react(e) {
     case 'turn': audio.play('turn'); if (!save.seen.turn) { save.seen.turn = 1; hintT = 0; } break;
     case 'eat': audio.play('eat', sim.combo - 1); s.eat++; ui.pop(at(e.cell), `+${e.pts}`); buzz(12); if (e.charged) audio.play('charge'); break;
     case 'gold': audio.play('gold'); s.gold++; ui.pop(at(e.cell), `+${e.pts}`, true); buzz([10, 30, 20]); break;
-    case 'rune': audio.play('rune'); ui.toast(L(RUNES[e.item.rune].zh, RUNES[e.item.rune].en), L(RUNES[e.item.rune].dZh, RUNES[e.item.rune].dEn)); break;
+    case 'rune': audio.play(e.item.rune === 'heart' ? 'life' : e.item.rune === 'star' ? 'star' : 'rune'); if (e.item.rune === 'heart') buzz([15, 30, 15]); ui.toast(L(RUNES[e.item.rune].zh, RUNES[e.item.rune].en), L(RUNES[e.item.rune].dZh, RUNES[e.item.rune].dEn)); break;
     case 'light': s.faces++; run.faces++; audio.lit = e.lit; audio.play('light', e.lit - 1); buzz([15, 40, 35]); if (e.lit < 6) { const h = ['红', '绿', '蓝', '橙', '黄', '紫'][e.face]; ui.toast(L(`${h}面点亮`, `${HUES[e.face].key[0].toUpperCase() + HUES[e.face].key.slice(1)} face lit`), `${e.lit} / 6　+${e.bonus}`, HUES[e.face].css); scale = 0.35; } break;
     case 'dive': audio.play('dive'); s.dives = (s.dives || 0) + 1; buzz(25); break;
     case 'nodive': audio.play('nodive'); break;
@@ -89,6 +89,18 @@ function react(e) {
     case 'rival': ui.toast(L('影蛇来了', 'Shadow snake'), L('别撞它，围住它', 'Avoid it. Trap it')); break;
     case 'rivaldie': audio.play('gold'); audio.play('die'); ui.toast(L('影蛇困死了', 'Shadow trapped'), `+${e.pts}`); break;
     case 'cut': audio.play('pop', 4); break;
+    case 'belt': audio.play('turn'); break;
+    case 'hurt': audio.play('hurt'); buzz([60, 30, 60]); scale = 0.25; ui.toast(L('丢了一条命', 'Life lost'), L('趁无敌快走开', 'Invincible for a moment. Move!'), '#ff8f9b'); break;
+    case 'smash': audio.play('smash'); ui.pop(at(e.cell), `+${e.pts}`); buzz(20); break;
+    case 'bugdie': audio.play('smash'); if (e.pts) ui.pop(at(e.cell), e.boxed ? L(`围死了 +${e.pts}`, `Boxed in +${e.pts}`) : `+${e.pts}`, e.boxed); buzz(20); break;
+    case 'squash': audio.play('pop', 2); break;
+    case 'spore': if (e.good) { audio.play('pop', 8); ui.pop(at(e.cell), `+${e.pts}`); } else { audio.play('spore'); buzz([30, 30, 30]); ui.toast(L('吃到毒菇', 'Toxic cap'), L('身体暴长，连击断了', 'You grow. Combo lost'), '#c79bff'); } break;
+    case 'mark': audio.play('mark'); break;
+    case 'bolt': audio.play('bolt'); break;
+    case 'zap': ui.pop(at(e.cell), L('尾巴劈断了', 'Tail cut')); buzz(30); break;
+    case 'tide': audio.play('tide'); ui.toast(L('涨潮了', 'Tide rising'), L('往高处走', 'Get to high ground'), '#8fe3ff'); break;
+    case 'twistwarn': audio.play('mark'); break;
+    case 'twist': audio.play('twist'); buzz(25); if (!save.seen.twist) { save.seen.twist = 1; ui.toast(L('整层转动', 'Layer twist'), L('果实和石头换了位置', 'Fruit and rocks moved')); } break;
     case 'die': audio.play('die'); audio.setDuck(0.3); buzz([60, 40, 90]); state = 'dying'; clock = 0; scale = 0.05; scaleTo = 1; ui.hint(''); run.pop = 0; finish(false); break;
     case 'win': audio.play('win'); buzz([20, 40, 20, 40, 60]); s.cubes++; state = 'ascend'; clock = 0; scale = 0.25; scaleTo = 1; run.pop = 0; run.left = false; ui.hint(''); ui.toast(L('六面全亮', 'Cube complete'), L(`蜕皮 +${e.shed}　速度 +${e.speedy}`, `Shed +${e.shed}　Speed +${e.speedy}`), '#ffd23f'); if (mode === 'daily') finish(true); else { run.time += sim.time; run.combo = Math.max(run.combo, sim.maxCombo); run.len = Math.max(run.len, sim.body.len); s.len = Math.max(s.len, sim.body.len); persist(); } break;
   }
@@ -138,7 +150,7 @@ function tickFrame(dt) {
     if (mode === 'daily' && !result.shot && clock > 0.84) result.shot = stage.snapshot(900, 1200);
     const end = 1.5 + L0 * 0.024;
     if (mode === 'daily') { if (clock > end + 0.5) { state = 'result'; stage.view = 'result'; ui.screen('none'); audio.setDuck(0.6); ui.result(result, stage, sim.world); } }
-    else if (clock > end && !run.left) { run.left = true; stage.leave(); } else if (run.left && clock > end + 0.95) { floor++; enter({ score: sim.score, energy: sim.energy, combo: 0 }); }
+    else if (clock > end && !run.left) { run.left = true; stage.leave(); } else if (run.left && clock > end + 0.95) { floor++; enter({ score: sim.score, energy: sim.energy, combo: 0, lives: sim.lives }); }
   }
   // 画面用插值后的时间推进，所以慢动作里也不卡
   stage.update(state === 'dying' || state === 'ascend' ? dt * Math.max(0.12, scale) : state === 'play' ? dt * (0.4 + 0.6 * scale) : dt, sdt || dt);
@@ -180,6 +192,7 @@ addEventListener('resize', () => stage.resize());
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'play') pause(); audio.pause(true); } else audio.pause(false); });
 addEventListener('blur', () => { if (state === 'play') pause(); });
 
+if (UNLOCK) save.stats.world = Math.max(save.stats.world, WORLDS.length);      // 只有 build.mjs --unlock 的审阅版会开
 home();
 if (desktop() && save.full) addEventListener('load', () => setTimeout(() => full(true), 250));      // 等外壳把窗口摆好再切，否则会被它改回去
 if (location.hash === '#debug') window.cube = { get sim() { return sim; }, get state() { return state; }, stage, ui, audio, save, start, home, tickFrame, drive, Sim, worldAt, skins: SKINS, set floor(f) { floor = f; }, enter };

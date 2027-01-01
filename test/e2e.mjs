@@ -44,7 +44,9 @@ run('键盘：Esc 暂停，P 继续，M 静音', {}, async ({ page, st, until })
   await page.evaluate(() => dispatchEvent(new Event('blur'))); await until('paused'); await page.click('#go'); await until('play');
 });
 run('死亡、结算、R 重开、分享', { permissions: ['clipboard-read', 'clipboard-write'] }, async ({ page, st, until }) => {
-  await page.click('#play'); await until('play'); await page.evaluate(() => { cube.sim.solid.fill(1); cube.sim.items.clear(); }); await until('dying'); await until('result');
+  await page.click('#play'); await until('play'); assert.equal(await page.evaluate(() => cube.sim.lives), 1, '开局带一条备用命');
+  await page.evaluate(() => { cube.sim.solid.fill(1); cube.sim.items.clear(); }); await page.waitForFunction(() => cube.sim.lives === 0 && cube.sim.effects.star > 0); assert.equal((await st()).state, 'play', '有命时不结束');
+  await page.evaluate(() => { cube.sim.solid.fill(1); cube.sim.effects.star = 0.01; }); await until('dying'); await until('result');
   await page.click('#sh'); await page.click('#cp'); await page.waitForFunction(() => document.querySelector('#cp').textContent === '已复制');
   const text = await page.evaluate(() => navigator.clipboard.readText()); assert.match(text, /立方之蛇/); assert.doesNotMatch(text, /localhost|file:/); assert.ok((await page.getAttribute('.share img', 'src')).length > 20000, '海报有内容');
   await page.click('#bk'); await page.keyboard.press('KeyR'); await until('play'); assert.ok(!(await st()).over);
@@ -68,6 +70,18 @@ run('触屏：滑动转向、轻点穿心', { hasTouch: true, isMobile: true, vi
   await page.waitForFunction(() => turns.length === 2); assert.deepEqual(await page.evaluate(() => turns), [1, 2], '不抬手连续两次转向');
   await page.evaluate(() => { cube.sim.energy = 3; cube.sim.items.clear(); }); const f = (await st()).face;
   await page.touchscreen.tap(150, 300); await page.waitForFunction((f) => cube.sim.face !== f && cube.sim.energy === 0, f); assert.equal((await st()).state, 'play');
+});
+for (const [from, to] of [[4, 8], [9, 13]]) run(`第 ${from}–${to} 层都能开局并真实跑起来`, {}, async ({ page, until }) => {
+  await page.click('#play'); await until('play');
+  for (let f = from; f <= to; f++) {
+    await page.evaluate((f) => { cube.floor = f - 1; cube.enter({ score: 0, energy: 3, combo: 0, lives: 3 }); window.bot = setInterval(() => cube.state === 'play' && cube.drive(cube.sim, 1), 4); }, f);
+    await until('intro'); await page.waitForFunction(() => cube.sim.time > 1.2); await page.evaluate(() => { const s = cube.sim; if (s.world.twist) s.twistT = 0; if (s.world.storm) s.boltT = 0; if (s.world.tide) s.time = 10.5; });
+    const t = await page.evaluate(() => cube.sim.time); await page.waitForFunction((t) => cube.sim.time > t + 2.2, t); await page.evaluate(() => clearInterval(window.bot));
+  }
+});
+run('首页选层：前后切换、到头禁用', {}, async ({ page }) => {
+  await page.evaluate(() => { cube.save.stats.world = 5; cube.save.start = 3; cube.home(); }); const b = page.locator('#floors button'), t = page.locator('#floors span');
+  assert.match(await t.textContent(), /第 4 层.*虫谷/); await b.nth(1).click(); assert.match(await t.textContent(), /第 5 层.*雷雨/); assert.equal(await b.nth(1).isDisabled(), true); await b.nth(0).click(); assert.match(await t.textContent(), /虫谷/);
 });
 // 软件渲染很吃 CPU，同时最多跑两项
 await Promise.all([0, 1].map(async () => { while (jobs.length) await jobs.shift()(); }));

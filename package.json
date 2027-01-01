@@ -1,6 +1,6 @@
 {
   "name": "cube-serpent",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "description": "立方之蛇 · 在立方体表面点亮六个面的 3D 贪吃蛇",

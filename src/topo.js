@@ -25,6 +25,13 @@ export const diveDir = (x, n, h) => {
   return x === a || x === opp(a) ? x : opp(x);
 };
 
+/** 绕坐标轴 a（0..2）转 90° 之后，轴向 x 变成哪个轴向 */
+export const spinDir = (x, a, sign) => {
+  const k = x % 3; if (k === a) return x;
+  const u = (a + 1) % 3, to = k === u ? (a + 2) % 3 : u, flip = (k === u ? 1 : -1) * sign * (x < 3 ? 1 : -1);
+  return flip > 0 ? to : to + 3;
+};
+
 const cache = new Map();
 
 export function makeCube(N) {
@@ -71,6 +78,17 @@ export function makeCube(N) {
     next: (c, d) => nbr[c * 6 + d],
     /** 从 c 朝 d 走一步之后的前进方向 */
     turn: (c, d) => (face[nbr[c * 6 + d]] === face[c] ? d : opp(face[c])),
+    /** 像魔方那样转一层：绕 axis 轴的第 layer 层转 90°。返回 Map(原格 → 新格)；最外层会带上整个端面 */
+    slab(axis, layer, sign) {
+      const out = new Map(), u = (axis + 1) % 3, v = (axis + 2) % 3, h = 2 * layer - N + 1;
+      for (let c = 0; c < count; c++) {
+        const f = face[c];
+        if (f % 3 === axis ? layer !== (f < 3 ? N - 1 : 0) : p2[c * 3 + axis] !== h) continue;
+        const q = [0, 0, 0]; q[axis] = p2[c * 3 + axis]; q[v] = sign * p2[c * 3 + u]; q[u] = -sign * p2[c * 3 + v];
+        out.set(c, lookup.get(key(...q)));
+      }
+      return out;
+    },
     /** 广度优先距离场；block(cell) 为真则不可通过 */
     dist(src, block, limit = 1e9) {
       const out = new Int16Array(count).fill(-1);

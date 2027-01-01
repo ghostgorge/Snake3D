@@ -6,9 +6,16 @@ export function drive(sim, skill = 1, rand = Math.random) {
   const b = sim.body, h = b.head, cube = sim.cube;
   if (sim.ice[h.cell] || b.turned || b.t > 0.4 || b.botAt === h.id) return;
   b.botAt = h.id;
+  if (skill < 1 && rand() < (1 - skill) * 0.1) return;          // 走神：这一格没看路，直着走
   const len = b.solidLen;
-  const bad = (c) => !!sim.danger(c) || sim.lavaState(c) > 0 || (sim.crack[c] > 0);
-  const goals = [...sim.items.values()].map((i) => i.cell);
+  const bugs = new Set(); for (const g of sim.bugs) { bugs.add(g.cell); bugs.add(cube.next(g.cell, g.dir)); }
+  const sunk = sim.floods(h.cell);
+  const bad = (c) => !!sim.danger(c) || (!sim.effects.star && (sim.lavaState(c) > 0 || sim.crack[c] > 0 || bugs.has(c) || sim.items.get(c)?.kind === 'spore' || (!sunk && sim.floods(c)) || sim.marked(c)));
+  let goals = [...sim.items.values()].filter((i) => i.kind !== 'spore').map((i) => i.cell);
+  if (sunk) {                                                   // 快被淹了：先往水面上走，攒够能量就直接穿心
+    if (sim.energy >= 3 && !sim.floods(cube.anti[h.cell])) return void sim.dive();
+    goals = []; for (let c = 0; c < cube.count; c++) if (!sim.floods(c) && !bad(c)) goals.push(c);
+  }
   const field = cube.dist(goals, bad);
   const tail = b.cells[Math.min(len, b.cells.length - 1)].cell;
   let best = -1, bs = -1e9;
@@ -19,7 +26,7 @@ export function drive(sim, skill = 1, rand = Math.random) {
     if (bad(m)) continue;
     // 冰面会一路滑到底，要看滑出去之后的格子
     let slide = 0, dead = false;
-    while (sim.ice[m] && slide++ < 12) { const q = cube.next(m, md); md = cube.turn(m, md); if (bad(q)) { dead = true; break; } m = q; }
+    while ((sim.ice[m] || sim.belt[m] >= 0) && slide++ < 12) { if (sim.belt[m] >= 0 && sim.belt[m] !== opp(md)) md = sim.belt[m]; const q = cube.next(m, md); md = cube.turn(m, md); if (bad(q)) { dead = true; break; } m = q; }
     if (dead) continue;
     const room = cube.dist(m, bad, 14);
     let n = 0; for (let i = 0; i < room.length; i++) n += room[i] >= 0;

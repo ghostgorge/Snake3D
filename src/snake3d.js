@@ -112,6 +112,12 @@ export class SnakeMesh {
   setGhost(on) {
     for (const m of [this.mat, this.headMat]) { m.transparent = on; m.opacity = on ? 0.5 : 1; }
   }
+  /** 无敌：整条蛇泛金光。k 为 0 时恢复皮肤本来的样子 */
+  setStar(k) {
+    if (!k && !this.starOn) return; this.starOn = !!k; const glow = this.skin.glow;
+    this.mat.emissive.set(k ? 0xffb300 : glow ? 0xffffff : 0); this.mat.emissiveIntensity = k ? 0.35 + k * 0.45 : glow ? 0.55 : 0;
+    this.headMat.emissive.set(k ? 0xffb300 : 0); this.headMat.emissiveIntensity = k * 0.5; this.line.color.set(k ? 0xff9d00 : this.skin.line);
+  }
   gulp() { this.bulges.push(this.time); this.mouth = 0; this.squash = 1; }
   dispose() { this.geo.dispose(); this.mat.map?.dispose(); this.mat.dispose(); this.line.dispose(); }
 

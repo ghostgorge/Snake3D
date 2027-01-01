@@ -3,3 +3,4 @@ __pycache__/
 release/
 desktop/game/
 desktop/*.syso
+dist/unlock.html

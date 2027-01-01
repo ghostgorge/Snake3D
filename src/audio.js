@@ -19,7 +19,13 @@ export class Audio {
     this.timer = setInterval(() => this._sched(), 60);
   }
   volume() { if (!this.ctx) return; const t = this.ctx.currentTime; this.mBus.gain.setTargetAtTime(this.music * 0.55 * this.duck, t, 0.1); this.sBus.gain.setTargetAtTime(this.sfx * 0.85, t, 0.02); }
-  setWorld(w) { this.world = w; this.lit = 0; }
+  setWorld(w) { this.world = w; this.lit = 0; this._rain(!!w.storm); }
+  /** 雨声：一段循环的低频噪声，换层时淡入淡出 */
+  _rain(on) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime;
+    if (on && !this.rain) { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = this.rain = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.35; g.gain.value = 0.0001; s.connect(f); f.connect(g); g.connect(this.sBus); s.start(); }
+    this.rain?.gain.setTargetAtTime(on ? 0.1 : 0.0001, t, 0.5);
+  }
   setDuck(k) { this.duck = k; this.volume(); if (this.lp) this.lp.frequency.setTargetAtTime(k < 0.6 ? 700 : 9000, this.ctx.currentTime, 0.12); }
   pause(p) { if (!this.ctx) return; p ? this.ctx.suspend() : this.ctx.resume(); this.next = this.ctx.currentTime + 0.1; }
 
@@ -70,6 +76,15 @@ export class Audio {
       case 'pop': this.tone(70 + v, t, 0.07, { gain: 0.13, slide: 7 }); break;
       case 'fall': this.hiss(t, 0.16, { gain: 0.09, f0: 500, f1: 120, q: 0.8 }); break;
       case 'win': [0, 2, 4, 5, 7, 9, 10].forEach((n, i) => { this.mallet(this.note(n, 1), t + i * 0.09, 0.28); this.tone(this.note(n, 0), t + i * 0.09, 0.5, { type: 'triangle', gain: 0.12 }); }); break;
+      case 'life': [0, 2, 4, 7].forEach((n, i) => this.mallet(this.note(n, 1), t + i * 0.09, 0.3)); break;
+      case 'star': [0, 2, 4, 5, 7, 9, 11, 12].forEach((n, i) => this.tone(this.note(n, 1), t + i * 0.04, 0.3, { type: 'square', gain: 0.07, echo: 0.5 })); break;
+      case 'hurt': this.tone(58, t, 0.35, { type: 'sawtooth', gain: 0.16, slide: -18 }); this.hiss(t, 0.25, { gain: 0.4, f0: 1400, f1: 200, q: 0.6, type: 'lowpass' }); this.tone(this.note(4, 1), t + 0.25, 0.4, { type: 'triangle', gain: 0.14, echo: 0.5 }); break;
+      case 'smash': this.hiss(t, 0.2, { gain: 0.45, f0: 2200, f1: 260, q: 0.7 }); this.tone(44, t, 0.16, { gain: 0.4, slide: -14 }); this.mallet(this.note(5, 1), t + 0.04, 0.16); break;
+      case 'spore': this.tone(50, t, 0.4, { type: 'sawtooth', gain: 0.1, slide: 7 }); this.tone(56, t + 0.05, 0.45, { type: 'sawtooth', gain: 0.08, slide: -9 }); break;
+      case 'mark': this.tone(88, t, 0.07, { gain: 0.07, type: 'triangle' }); this.tone(88, t + 0.12, 0.07, { gain: 0.07, type: 'triangle' }); break;
+      case 'bolt': this.hiss(t, 0.09, { gain: 0.6, f0: 7000, f1: 1500, q: 0.4 }); this.hiss(t + 0.03, 1.3, { gain: 0.6, f0: 420, f1: 50, q: 0.4, type: 'lowpass' }); this.tone(34, t, 0.5, { gain: 0.35, slide: -10 }); break;
+      case 'tide': this.hiss(t, 1.8, { gain: 0.22, f0: 300, f1: 2400, q: 0.5 }); break;
+      case 'twist': for (let i = 0; i < 5; i++) this.hiss(t + i * 0.085, 0.05, { gain: 0.3, f0: 1100 + i * 160, q: 3 }); this.tone(41, t + 0.42, 0.18, { gain: 0.4, slide: -8 }); break;
       case 'ui': this.mallet(this.note(2 + v, 1), t, 0.14); break;
     }
   }

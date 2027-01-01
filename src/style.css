@@ -34,18 +34,19 @@ html[lang=en] .brand h1{font-size:clamp(54px,7.4vw,104px);white-space:normal;max
 .row .tile{display:grid;justify-items:center;gap:3px;padding:12px 4px 11px;font-size:15px}
 .row em{position:absolute;top:-8px;right:-4px;padding:1px 8px;border-radius:99px;background:#ef5a4e;color:#fff;font:700 13px/20px var(--body)}
 .row em:empty{display:none}
-#floors{display:flex;gap:8px;align-items:center;min-height:34px;color:var(--ink);font-weight:600;font-size:15px}
-#floors button{width:34px;height:34px;border-radius:9px;background:#ffffff40;color:var(--ink);font-weight:800;pointer-events:auto}
-#floors button[aria-checked=true]{background:var(--ink);color:#fff}
-#floors button:disabled{opacity:.42;cursor:default}
+#floors{display:grid;grid-template-columns:44px 1fr 44px;gap:10px;align-items:center;color:var(--ink);font-weight:600;font-size:15px;text-align:center;border-radius:14px;background:#ffffff66}
+#floors button{width:44px;height:44px;border-radius:14px;color:inherit;display:grid;place-items:center;pointer-events:auto}
+#floors button:disabled{opacity:.3;cursor:default}#floors b{margin-left:.6em;font-weight:800}
+#floors button:focus-visible{outline:3px solid var(--dark);outline-offset:2px}
 .corner{position:absolute;right:calc(18px + var(--sr));top:calc(16px + var(--st));display:flex;gap:10px}
 #title>#bestLine{grid-column:auto}#bestLine{position:absolute;left:calc(6vw + var(--sl));bottom:calc(18px + var(--sb));font-weight:600;color:var(--ink)}
-body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
+body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}body.dark #floors{background:#0006}
 
 /* ---- 对局 */
 #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
 #scorebox{position:absolute;left:calc(18px + var(--sl));top:calc(12px + var(--st));color:var(--ink)}
 #score{display:block;font:800 clamp(34px,5vw,46px)/1 var(--body);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#lives{display:flex;gap:3px;margin-top:5px;height:20px}#lives svg{width:20px;height:20px;stroke:#fff;stroke-width:2;fill:#0003;opacity:.0;transition:opacity .3s,transform .3s;transform:scale(.3)}#lives svg.on{fill:#ff5468;opacity:1;transform:none}
 #combo{position:relative;width:104px;height:24px;margin-top:6px;border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--ink) 18%,transparent);opacity:0;transition:opacity .2s}
 #combo.on{opacity:1}#combo i{position:absolute;inset:0;background:var(--gold);transform-origin:left}#combo span{position:relative;padding-left:9px;font:800 15px/24px var(--body);color:var(--dark)}
 #chips{display:grid;gap:6px;margin-top:8px}
@@ -109,7 +110,7 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
 @media (max-aspect-ratio:1/1){
   #title{grid-template-columns:minmax(0,1fr);align-content:space-between;justify-items:center;padding:calc(72px + var(--st)) 22px calc(50px + var(--sb))}
   .brand{text-align:center}.brand h1{font-size:clamp(68px,22vw,140px)}html[lang=en] .brand h1{font-size:clamp(50px,15.5vw,110px);max-width:none}.brand p{margin-top:16px}
-  #floors{justify-content:center}#bestLine{left:0;right:0;text-align:center;bottom:calc(14px + var(--sb))}
+  #bestLine{left:0;right:0;text-align:center;bottom:calc(14px + var(--sb))}
   #diveBtn{right:auto;left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sb))}
   #hint{bottom:calc(142px + var(--sb))}#intro{left:50%;transform:translateX(-50%);text-align:center;bottom:calc(140px + var(--sb))}
   #veil.side,#veil.side.left{place-items:end center;padding:16px 16px calc(18px + var(--sb))}
@@ -117,9 +118,9 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
   #net{grid-template:repeat(3,24px)/repeat(5,24px)}
 }
 @media (max-width:420px){#net{grid-template:repeat(3,22px)/repeat(5,22px);gap:2px}#net div b{width:6px;height:6px}.facts{gap:10px}.facts dd{font-size:20px}}
-@media (max-height:560px) and (min-aspect-ratio:1/1){#title{gap:14px 0;padding-top:12px;padding-bottom:12px}.brand h1{font-size:clamp(54px,17vh,96px)}.brand p{margin-top:12px}.tile.big{font-size:26px;padding:10px 20px 12px}.menu{gap:12px}#bestLine{display:none}.panel{padding:16px 22px 20px}.panel .num{font-size:48px}.facts{margin:10px 0 14px}}
+@media (max-height:560px) and (min-aspect-ratio:101/100){#title{gap:14px 0;padding-top:12px;padding-bottom:12px}.brand h1{font-size:clamp(54px,17vh,96px)}.brand p{margin-top:12px}.tile.big{font-size:26px;padding:10px 20px 12px}.menu{gap:12px}#bestLine{display:none}.panel{padding:16px 22px 20px}.panel .num{font-size:48px}.facts{margin:10px 0 14px}}
 /* 横屏手机：高度只有三四百，面板改成宽而矮，按钮排成一行，保证不滚动就能点到 */
-@media (max-height:460px) and (min-aspect-ratio:1/1){
+@media (max-height:460px) and (min-aspect-ratio:101/100){
   #veil{padding:8px 12px 14px}#veil.side{padding-right:max(12px,3vw)}
   .panel{width:min(520px,100%);padding:12px 20px 16px;border-radius:22px}#veil.side .panel{width:min(400px,58vw)}
   .panel h2{font-size:28px}.panel .num{font-size:44px;margin-top:2px}.panel .rec{margin-top:0}
@@ -128,5 +129,27 @@ body.dark #title .brand p,body.dark #bestLine,body.dark #floors{color:#fff}
   .facts{margin:8px 0 10px}.facts dd{font-size:19px}.unlock{margin:0 0 10px;padding:3px 12px}.unlock canvas{width:34px;height:34px}
   .acts{grid-template-columns:1.6fr 1fr 1fr;gap:10px}.acts .big{grid-column:auto}.acts .big:only-child{grid-column:1/-1}.acts .tile{padding-left:8px;padding-right:8px}.panel .tile.big{font-size:22px;padding:7px 8px 9px}
 }
-@media (max-height:350px) and (min-aspect-ratio:1/1){.panel .sub{display:none}}
+@media (max-height:350px) and (min-aspect-ratio:101/100){.panel .sub{display:none}}
+/* 接近方形的小窗口：嵌在别的页面里时常见。标题和右上角按钮排同一行，提示和穿心按钮靠边，不挡立方体 */
+@media (max-aspect-ratio:1/1) and (max-height:540px){
+  #title{padding:calc(12px + var(--st)) 16px calc(18px + var(--sb));gap:8px 0}
+  .corner{right:12px;top:calc(12px + var(--st));gap:8px}.tile.sq{width:44px;height:44px}
+  .brand{justify-self:start;text-align:left}.brand h1{font-size:clamp(44px,15vw,66px)}html[lang=en] .brand h1{font-size:clamp(26px,8.6vw,40px)}.brand p{margin-top:10px}
+  .tile.big{font-size:26px;padding:10px 20px 12px}.menu{gap:12px}#floors button{height:38px}#bestLine{display:none}
+  #diveBtn{left:auto;right:calc(12px + var(--sr));bottom:calc(8px + var(--sb));transform:none;width:76px;font-size:13px}#diveBtn svg{width:66px;height:66px}
+  #intro{left:12px;bottom:calc(12px + var(--sb));transform:none;text-align:left;padding:9px 16px 11px;border-radius:16px;max-width:calc(100vw - 112px)}#intro small{font-size:13px}#intro strong{font-size:26px}#intro p{font-size:14px}
+  #hint{left:12px;bottom:calc(14px + var(--sb));transform:none;white-space:normal;padding:8px 13px;font-size:14px;max-width:calc(100vw - 112px)}
+  #toast{top:calc(92px + var(--st))}#toast div{font-size:32px}
+  #veil,#veil.side,#veil.side.left{place-items:center;padding:8px 10px 16px}
+  .panel{padding:12px 18px 16px;border-radius:22px}.panel h2{font-size:26px}.panel .num{font-size:42px;margin-top:2px}.panel .rec{margin-top:0}
+  .set{margin:4px 0 8px;gap:0 18px}.set label{min-height:36px}.set input[type=range]{width:110px}
+  .keys{gap:3px 12px;margin:0 0 10px;font-size:14px}.facts{margin:6px 0 10px}.facts dd{font-size:18px}.unlock{margin:0 0 8px;padding:3px 12px}.unlock canvas{width:32px;height:32px}
+  .acts{gap:10px}.acts .tile{padding-left:8px;padding-right:8px}.panel .tile.big{font-size:22px;padding:7px 8px 9px}
+  .skins{gap:8px;margin:10px 0 8px}.skins button{padding:5px 2px;font-size:13px}.skins canvas{width:50px;height:50px}
+  .share{grid-template-columns:auto 1fr;gap:10px 12px;align-items:center}.share img{width:clamp(84px,27vh,130px)}.share pre{padding:9px 12px;font-size:14px}.share .acts,.share .sub{grid-column:1/-1}
+}
+@media (max-aspect-ratio:1/1) and (max-height:380px){
+  .panel{padding:8px 14px 12px}.panel .sub{display:none}.panel .num{font-size:34px}.panel h2{font-size:22px}.facts{margin:3px 0 6px}.facts dt{font-size:12px}.unlock{margin:0 0 6px;padding:1px 10px;font-size:14px}.unlock canvas{width:24px;height:24px}
+  .skins canvas{width:36px;height:36px}.acts{grid-template-columns:1.6fr 1fr 1fr;gap:8px}.acts .big{grid-column:auto}.acts:not(:has(>:nth-child(3))) .big{grid-column:1/-1}.acts .tile{font-size:14px;padding-left:4px;padding-right:4px}.panel .tile.big{font-size:20px}.set label{min-height:32px}
+}
 @media (prefers-reduced-motion:reduce){#diveBtn.ready svg,.panel,#intro{animation:none}}
